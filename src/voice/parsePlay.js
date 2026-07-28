@@ -199,6 +199,25 @@ export function parsePlay(transcript, context) {
       const chain = readChain(rest, context)
       if (chain.length >= 2) { play.assist = chain[0]; play.putout = chain[1] }
       else if (chain.length === 1) { play.putout = chain[0] }
+
+      // Strip every token that resolved to a fielder, so a fully-resolved
+      // chain reports confidence: 'high' and unmatched: [] rather than
+      // leaking its own tokens as noise — this action branch has no later
+      // pipeline step to do it, unlike the outcome-kind chain path below.
+      // Filtered by the ORIGINAL token (not the resolved player's name,
+      // as the outcome path's stripping does): that covers bare infield
+      // digits ("6 3") the same way the outcome path's `\b[1-6]\b` strip
+      // does, but also closes a gap the outcome path still has — a zone
+      // word like "short" never matches its resolved first name ("sarah")
+      // in `rest`, so word-form chains leak there. Filtering by the
+      // original token sidesteps that name/word mismatch entirely.
+      if (chain.length >= 1) {
+        rest = rest.split(' ')
+          .filter(token => !resolveFielder(token, context))
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+      }
     }
   }
 

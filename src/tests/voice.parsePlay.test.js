@@ -384,4 +384,20 @@ describe('parsePlay — Tier 3 actions', () => {
     expect(r.play.code).not.toBe('F')
     expect(r.play.code).toBeNull()
   })
+
+  it('reports high confidence for a resolved digit-form runner-out chain', () => {
+    const r = parsePlay('picked off 6 3', ctx)
+    expect(r.play.assist).toBe('Sarah')
+    expect(r.play.putout).toBe('Kim')
+    expect(r.unmatched).toEqual([])
+    expect(r.confidence).toBe('high')
+  })
+
+  it('reports high confidence for a resolved word-form runner-out chain', () => {
+    const r = parsePlay('picked off short to first', ctx)
+    expect(r.play.assist).toBe('Sarah')
+    expect(r.play.putout).toBe('Kim')
+    expect(r.unmatched).toEqual([])
+    expect(r.confidence).toBe('high')
+  })
 })
