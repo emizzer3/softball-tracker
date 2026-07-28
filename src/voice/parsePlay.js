@@ -7,6 +7,13 @@ import {
   ZONE_SYNONYMS, ZONE_CENTROIDS, POSITION_NUMBERS,
 } from './vocabulary'
 
+// Codes where a fielder is part of the play. `play.putout` means "fielder
+// involved", not strictly "recorded the out" — E is here because an error
+// names the fielder who made it, even though the batter reaches base.
+// Hits and walks never resolve a fielder: they keep hitZone/hitLocation for
+// the spray chart and leave putout null.
+const FIELDER_CREDIT_CODES = new Set(['F', 'G', 'FC', 'SAC', 'E'])
+
 function emptyPlay() {
   return {
     code: null, hitLocation: null, hitZone: null,
@@ -113,8 +120,7 @@ export function parsePlay(transcript, context) {
   rest = rest.replace(/\b(their|our|its)\b/g, ' ').replace(/\s+/g, ' ').trim()
 
   if (kind === 'outcome') {
-    const OUT_CODES = new Set(['F', 'G', 'FC', 'SAC', 'E'])
-    const isOut = OUT_CODES.has(play.code)
+    const wantsFielder = FIELDER_CREDIT_CODES.has(play.code)
 
     const zoneHit = consume(rest, ZONE_INDEX)
     if (zoneHit) {
@@ -122,8 +128,7 @@ export function parsePlay(transcript, context) {
       play.hitLocation = ZONE_CENTROIDS[zoneHit.key] ?? null
       rest = zoneHit.rest
 
-      // Only assign putout credit for outs
-      if (isOut && !isTheirs) {
+      if (wantsFielder && !isTheirs) {
         const name = playerAtPosition(zoneHit.key, context)
         if (!name) {
           return {
@@ -133,9 +138,8 @@ export function parsePlay(transcript, context) {
         }
         play.putout = name
       }
-    } else if (isOut) {
+    } else if (wantsFielder) {
       // No position word — try a bare first name, e.g. "fly out caught by Beth".
-      // Only for out plays.
       for (const token of rest.split(' ')) {
         const name = resolveFielder(token, context)
         if (name) {
