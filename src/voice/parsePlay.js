@@ -113,13 +113,17 @@ export function parsePlay(transcript, context) {
   rest = rest.replace(/\b(their|our|its)\b/g, ' ').replace(/\s+/g, ' ').trim()
 
   if (kind === 'outcome') {
+    const OUT_CODES = new Set(['F', 'G', 'FC', 'SAC', 'E'])
+    const isOut = OUT_CODES.has(play.code)
+
     const zoneHit = consume(rest, ZONE_INDEX)
     if (zoneHit) {
       play.hitZone = zoneHit.key
       play.hitLocation = ZONE_CENTROIDS[zoneHit.key] ?? null
       rest = zoneHit.rest
 
-      if (!isTheirs) {
+      // Only assign putout credit for outs
+      if (isOut && !isTheirs) {
         const name = playerAtPosition(zoneHit.key, context)
         if (!name) {
           return {
@@ -129,8 +133,9 @@ export function parsePlay(transcript, context) {
         }
         play.putout = name
       }
-    } else {
+    } else if (isOut) {
       // No position word — try a bare first name, e.g. "fly out caught by Beth".
+      // Only for out plays.
       for (const token of rest.split(' ')) {
         const name = resolveFielder(token, context)
         if (name) {

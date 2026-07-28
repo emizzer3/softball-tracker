@@ -2,12 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { parsePlay } from '../voice/parsePlay'
 
 const ctx = {
-  battingOrder: ['Emily', 'Beth', 'Sarah', 'Kim', 'Alex', 'Jordan', 'Morgan', 'Casey'],
-  playerPositions: {
-    Emily: 'LF', Sarah: 'SS', Beth: '2B', Kim: '1B',
-    Alex: 'P', Jordan: 'C', Morgan: '3B', Casey: 'RF',
-    Samantha: 'LC', Patrick: 'RC', Tyler: 'EF',
-  },
+  battingOrder: ['Emily', 'Beth', 'Sarah', 'Kim'],
+  playerPositions: { Sarah: 'SS', Beth: '2B', Kim: '1B', Emily: 'LF' },
   bases: [false, false, false],
   outs: 0,
   isOurBatting: true,
@@ -163,6 +159,14 @@ describe('parsePlay — fielder resolution', () => {
 
   it('does not treat numerals above 6 as fielders', () => {
     const r = parsePlay('ground out to 9', ctx)
+    expect(r.play.putout).toBeNull()
+  })
+
+  it('records zone but no putout for a base hit even when fielder position is empty', () => {
+    const r = parsePlay('single into right field', ctx)
+    expect(r.ok).toBe(true)
+    expect(r.play.code).toBe('1B')
+    expect(r.play.hitZone).toBe('RF')
     expect(r.play.putout).toBeNull()
   })
 })
