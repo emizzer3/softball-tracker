@@ -4,7 +4,7 @@
 
 import {
   normalize, OUTCOME_SYNONYMS, COUNT_SYNONYMS,
-  ZONE_SYNONYMS, ZONE_CENTROIDS,
+  ZONE_SYNONYMS, ZONE_CENTROIDS, POSITION_NUMBERS,
 } from './vocabulary'
 
 function emptyPlay() {
@@ -46,6 +46,37 @@ const FILLER = new Set([
   'he', 'she', 'they', 'we', 'us', 'got', 'for', 'of', 'with', 'up', 'out',
 ])
 
+// Reverse of context.playerPositions: position -> player name.
+function playerAtPosition(position, context) {
+  const entries = Object.entries(context?.playerPositions || {})
+  const hit = entries.find(([, pos]) => pos === position)
+  return hit ? hit[0] : null
+}
+
+// Resolve one spoken token to a roster name.
+// Order matters: position words and infield numerals win over first-name
+// matches, so a player literally named "Short" never shadows the shortstop.
+export function resolveFielder(token, context) {
+  const t = normalize(token)
+  if (!t) return null
+
+  for (const [phrase, position] of ZONE_INDEX) {
+    if (phrase === t) {
+      const name = playerAtPosition(position, context)
+      if (name) return name
+    }
+  }
+
+  if (POSITION_NUMBERS[t]) {
+    const name = playerAtPosition(POSITION_NUMBERS[t], context)
+    if (name) return name
+  }
+
+  const order = context?.battingOrder || []
+  const byFirstName = order.find(n => normalize(n.split(' ')[0]) === t)
+  return byFirstName || null
+}
+
 export function parsePlay(transcript, context) {
   const text = normalize(transcript)
   if (!text) {
@@ -76,13 +107,38 @@ export function parsePlay(transcript, context) {
     return { ok: false, reason: 'no_outcome', detail: `no outcome or count in "${text}"`, transcript }
   }
 
-  // Zones only make sense for ball-in-play outcomes, never for counts.
+  // "their" suppresses fielder credit: opponents are not on our roster and
+  // must never receive PO/A. "our" is explicit-ours and is simply consumed.
+  const isTheirs = /\btheir\b/.test(rest)
+  rest = rest.replace(/\b(their|our|its)\b/g, ' ').replace(/\s+/g, ' ').trim()
+
   if (kind === 'outcome') {
     const zoneHit = consume(rest, ZONE_INDEX)
     if (zoneHit) {
       play.hitZone = zoneHit.key
       play.hitLocation = ZONE_CENTROIDS[zoneHit.key] ?? null
       rest = zoneHit.rest
+
+      if (!isTheirs) {
+        const name = playerAtPosition(zoneHit.key, context)
+        if (!name) {
+          return {
+            ok: false, reason: 'unknown_player',
+            detail: `nobody is playing ${zoneHit.key}`, transcript,
+          }
+        }
+        play.putout = name
+      }
+    } else {
+      // No position word — try a bare first name, e.g. "fly out caught by Beth".
+      for (const token of rest.split(' ')) {
+        const name = resolveFielder(token, context)
+        if (name) {
+          if (!isTheirs) play.putout = name
+          rest = rest.replace(new RegExp(`\\b${token}\\b`), ' ').replace(/\s+/g, ' ').trim()
+          break
+        }
+      }
     }
   }
 

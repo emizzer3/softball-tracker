@@ -2,8 +2,12 @@ import { describe, it, expect } from 'vitest'
 import { parsePlay } from '../voice/parsePlay'
 
 const ctx = {
-  battingOrder: ['Emily', 'Beth', 'Sarah', 'Kim'],
-  playerPositions: { Sarah: 'SS', Beth: '2B', Kim: '1B', Emily: 'LF' },
+  battingOrder: ['Emily', 'Beth', 'Sarah', 'Kim', 'Alex', 'Jordan', 'Morgan', 'Casey'],
+  playerPositions: {
+    Emily: 'LF', Sarah: 'SS', Beth: '2B', Kim: '1B',
+    Alex: 'P', Jordan: 'C', Morgan: '3B', Casey: 'RF',
+    Samantha: 'LC', Patrick: 'RC', Tyler: 'EF',
+  },
   bases: [false, false, false],
   outs: 0,
   isOurBatting: true,
@@ -116,5 +120,49 @@ describe('parsePlay — hit zones', () => {
 
   it('does not assign a zone to a count event', () => {
     expect(parsePlay('strike', ctx).play.hitZone).toBeNull()
+  })
+})
+
+describe('parsePlay — fielder resolution', () => {
+  it('resolves a position word to the rostered player', () => {
+    expect(parsePlay('fly out caught by shortstop', ctx).play.putout).toBe('Sarah')
+  })
+
+  it('resolves an infield numeral to the rostered player', () => {
+    expect(parsePlay('ground out to 6', ctx).play.putout).toBe('Sarah')
+  })
+
+  it('resolves a first name directly', () => {
+    expect(parsePlay('fly out caught by Beth', ctx).play.putout).toBe('Beth')
+  })
+
+  it('prefers the position when a name collides with a position word', () => {
+    const collide = { ...ctx, battingOrder: [...ctx.battingOrder, 'Short'],
+                      playerPositions: { ...ctx.playerPositions, Short: 'RF' } }
+    expect(parsePlay('ground out to short', collide).play.putout).toBe('Sarah')
+  })
+
+  it('records the outcome but no fielder credit when the play was theirs', () => {
+    const r = parsePlay('caught by their shortstop', ctx)
+    expect(r.ok).toBe(true)
+    expect(r.play.code).toBe('F')
+    expect(r.play.putout).toBeNull()
+    expect(r.play.assist).toBeNull()
+  })
+
+  it('treats our as ours', () => {
+    expect(parsePlay('fly out caught by our shortstop', ctx).play.putout).toBe('Sarah')
+  })
+
+  it('does not credit a fielder when nobody plays that position', () => {
+    const thin = { ...ctx, playerPositions: { Emily: 'LF' } }
+    const r = parsePlay('ground out to shortstop', thin)
+    expect(r.ok).toBe(false)
+    expect(r.reason).toBe('unknown_player')
+  })
+
+  it('does not treat numerals above 6 as fielders', () => {
+    const r = parsePlay('ground out to 9', ctx)
+    expect(r.play.putout).toBeNull()
   })
 })
