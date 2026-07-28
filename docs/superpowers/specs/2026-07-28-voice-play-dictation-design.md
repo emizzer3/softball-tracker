@@ -212,13 +212,41 @@ in putouts.
    collisions.
 4. **Unmatched tokens force `confidence: 'low'`**, which always surfaces the preview card.
 
-### Explicitly out of scope for v1
+### Compound utterances — clause splitting
 
-Compound multi-clause utterances such as
-`"strike, ball, hit into right field, caught by their shortstop, then runner had error leading to their out"`
-are **not** supported initially. That is four events in one breath; supporting it is where a
-grammar turns brittle. Short one-play utterances are more accurate, easier to correct, and
-faster to say. The sandbox corpus will show empirically whether this is needed.
+Compound multi-clause utterances **are** supported in Phase 1, via segmentation rather than
+comprehension. This was initially scoped out, then reinstated: the compound case is largely a
+*segmentation* problem, not a semantic one.
+
+```
+"strike, ball, hit into right field, caught by their shortstop,
+ then runner had error leading to their out"
+```
+
+Split on `,` / `then` / `and` / `after that`, and each fragment is already a Tier 1/2/3
+utterance the grammar handles:
+
+| Fragment | Tier | Handler |
+|---|---|---|
+| `strike` | 1 | `addCount('strike')` |
+| `ball` | 1 | `addCount('ball')` |
+| `hit into right field` | 2 | `finishOutcome('1B', RF)` |
+| `caught by their shortstop` | 2 | modifies prior → `F`, no PO credit |
+| `runner had error leading to their out` | 3 | `recordBattingRunnerOut()` |
+
+`splitClauses(transcript) → string[]` is a small pure function. Each fragment goes through the
+unmodified `parsePlay`, and results compose into an ordered event list rendered as a single
+preview card requiring one confirmation.
+
+Two rules keep this from turning brittle:
+
+- **A fragment that fails to parse does not discard the whole utterance.** It is surfaced in the
+  card as an unparsed clause; the rest still apply.
+- **Later fragments may refine earlier ones** within the same utterance — `"caught by their
+  shortstop"` after `"hit into right field"` converts the `1B` to an `F`. Refinement is limited
+  to the immediately preceding at-bat event; it never reaches back further.
+
+Genuinely freeform narration remains out of scope. The corpus decides whether more is needed.
 
 ## Trust model
 
@@ -238,6 +266,27 @@ heard: "single into right field, second scored"
 
 One tap replaces five. Confidence-based auto-apply is a possible future refinement once the
 corpus shows a real accuracy rate, but is not part of this design.
+
+## Keeping the fine-tuned-model path open
+
+A locally-run, softball-specific fine-tuned model is a plausible Phase 5 (see below). It is
+**not** built now, but three Phase 1 choices keep it available at near-zero cost. All three earn
+their place immediately, independent of whether the model ever happens:
+
+1. **Corpus entries store the raw utterance verbatim**, alongside the parsed result. Raw text is
+   the training data. A corpus of parses only, with the original wording discarded, is
+   worthless for training.
+2. **The grammar is reversible.** `vocabulary.js` exposes a `generate()` that walks the
+   vocabulary space and emits synthetic `(utterance, play)` pairs. Immediate value: a
+   property-based test oracle for `parsePlay`. Later value: the bulk training-data pipeline.
+3. **`parsePlay` sits behind a resolver interface** so an alternative implementation can drop in
+   behind the identical contract. The grammar remains the always-available fallback; any model
+   is consulted only when the grammar returns `ok: false`.
+
+Rule for any future model: **never train roster names into it.** It emits roles
+(`"shortstop"`, `"the batter"`) and deterministic code resolves those to people via
+`playerPositions`. Names baked into weights expire with roster churn and force retraining every
+season; names kept in the context layer keep the model valid indefinitely.
 
 ## The sandbox
 
@@ -287,15 +336,38 @@ plans, written after Phase 3's accuracy measurement exists to inform them.
 
 | Phase | Ships | Touches TrackerPage |
 |---|---|---|
-| 1 | `vocabulary.js`, `parsePlay.js`, VoiceLab with typed input, corpus tests | No |
-| 2 | `PlayPreviewCard` + mini-field dot, still lab-only | No |
+| 1 | `vocabulary.js` (+ `generate()`), `splitClauses`, `parsePlay`, VoiceLab with typed input, corpus tests | No |
+| 2 | `PlayPreviewCard` + mini-field dot + multi-event clause display, still lab-only | No |
 | 3 | Mic adapter, lab-only. **Measure real word-error rate on the roster** | No |
 | 4 | Wire into tracker behind a per-game toggle, default off | Yes |
+| 5 | *Optional, speculative:* fine-tuned local model as grammar fallback | No |
 
 Phase 3 is the decision point for the speech layer, made with data instead of a guess. It is
 also an honest stopping point: if speech recognition mangles roster names badly enough in field
 noise, Phases 1–2 still leave a working **typed quick-entry** mode, which is meaningfully faster
 than the current five taps.
+
+### Phase 5 sketch — fine-tuned local model (speculative)
+
+Recorded so Phase 1 decisions stay coherent with it. Not committed to.
+
+| Step | Approach |
+|---|---|
+| Data | Bulk synthetic from `generate()`; hard cases + validation from the real corpus |
+| Base model | Qwen2.5-0.5B-Instruct class, ~350–400 MB at q4 |
+| Training | LoRA via Unsloth/PEFT; a free Colab T4 is sufficient |
+| Output safety | WebLLM's XGrammar constrained decoding makes schema-invalid output structurally impossible |
+| Conversion | `mlc_llm convert_weight` + `gen_config` → WebLLM format |
+| Hosting | **HuggingFace Hub, not GitHub Pages** — GitHub blocks files >100 MB and repo size would suffer. WebLLM loads HF URLs natively. |
+| Gate | Must clear a stated accuracy bar on a held-out set before touching a real game |
+
+Constrained decoding removes the malformed-output risk but **not** semantic error — the model
+can still emit a well-formed `2B` when the speaker said single. That is why it is a fallback
+behind the grammar, never a replacement for it.
+
+Two problems fine-tuning does not solve: Safari can still evict ~400 MB of cached weights, and
+the phone must load them before the model is usable at a field. The grammar path must remain
+fully functional with the model absent.
 
 ## Risks
 
@@ -305,5 +377,10 @@ than the current five taps.
   offline; only transcription needs a connection.
 - **iOS Safari speech recognition is flaky in standalone PWA mode**, the app's actual install
   target. This is the specific thing Phase 3 must measure before Phase 4 is committed to.
-- **Grammar brittleness on compound utterances.** Mitigated by scoping v1 to one play per
-  utterance and letting the corpus prove what else is needed.
+- **Grammar brittleness on compound utterances.** Mitigated by clause splitting, by fragments
+  failing independently rather than discarding the whole utterance, and by limiting refinement
+  to the immediately preceding event.
+- **Speculative Phase 5 pulling scope forward.** Mitigated by requiring that all three
+  fine-tune-ready choices earn their place in Phase 1 on their own merits — raw corpus text,
+  a `generate()` test oracle, and a swappable resolver interface are each independently
+  justified even if no model is ever trained.
