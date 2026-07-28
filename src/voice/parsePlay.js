@@ -41,12 +41,35 @@ const NUMBER_WORDS = {
   1: 1, 2: 2, 3: 3, 4: 4, 5: 5,
 }
 
-// Pull an explicit run count out of the clause. Returns null when unstated.
-function readRunCount(text) {
-  if (/\bcleared the bases\b/.test(text)) return 3
-  const m = text.match(/\b(one|two|three|four|five|\d)\b(?=[^.]*\b(runs?|scored|tagged up)\b)/)
-  if (!m) return null
-  return NUMBER_WORDS[m[1]] ?? Number(m[1])
+// Pull an explicit run count out of the clause and strip the tokens that
+// state it. Uses the number CLOSEST TO (immediately before) the run
+// keyword — not simply the first number in the clause — because a chain
+// digit spoken earlier (e.g. the "6" in "6 4 3 one run scored") is not the
+// quantity and must not outrank the actual count word. A word may sit
+// between the number and the keyword ("two runners scored"), so this is a
+// nearest-preceding-number search, not an adjacency check.
+// Returns { value: null, rest: text } when no run keyword is present, even
+// if the clause has digits — a bare fielder chain has no run count.
+function extractRunCount(text) {
+  if (/\bcleared the bases\b/.test(text)) {
+    return { value: 3, rest: text.replace(/\bcleared the bases\b/, ' ').replace(/\s+/g, ' ').trim() }
+  }
+
+  const keyword = text.match(/\b(?:runs?|scored|tagged up)\b/)
+  if (!keyword) return { value: null, rest: text }
+
+  const before = text.slice(0, keyword.index)
+  const numbers = [...before.matchAll(/\b(one|two|three|four|five|\d)\b/g)]
+  if (numbers.length === 0) return { value: null, rest: text }
+
+  const last = numbers[numbers.length - 1]
+  const value = NUMBER_WORDS[last[1]] ?? Number(last[1])
+  const rest = (text.slice(0, last.index) + ' ' + text.slice(last.index + last[0].length))
+    .replace(/\b(runs?|scored|tagged up)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+  return { value, rest }
 }
 
 // Collect an ordered fielder chain: "short to first", "6 4 3".
@@ -98,6 +121,10 @@ export function resolveFielder(token, context) {
     }
   }
 
+  // Digits only, deliberately — POSITION_NUMBERS maps numerals ("6"), never
+  // word forms ("six"). Word forms would make "three" ambiguous between a
+  // 3B fielder and the quantity 3 in a run count: the same collision class
+  // that extractRunCount's nearest-number-before-keyword search resolves.
   if (POSITION_NUMBERS[t]) {
     const name = playerAtPosition(POSITION_NUMBERS[t], context)
     if (name) return name
@@ -118,15 +145,13 @@ export function parsePlay(transcript, context) {
   let rest = text
 
   // "triple play" must not be swallowed by the "triple" outcome synonym.
+  // Strip it and record the flag, then fall through: the rest of the clause
+  // (a chain, "unassisted", nothing at all) still needs the normal pipeline
+  // below to run. If nothing else in the clause resolves to an outcome or
+  // count, a bare triple-play defaults to FC (see the fallback below).
   if (/\btriple play\b/.test(rest)) {
     play.triplePlay = true
     rest = rest.replace(/\btriple play\b/, ' ').replace(/\s+/g, ' ').trim()
-    if (!rest) {
-      return {
-        ok: true, kind: 'outcome', confidence: 'high', count: null,
-        play: { ...play, code: 'FC' }, unmatched: [], transcript,
-      }
-    }
   }
 
   let kind = null
@@ -145,6 +170,13 @@ export function parsePlay(transcript, context) {
       rest = countHit.rest
       kind = 'count'
     }
+  }
+
+  // A triple play with nothing else recognizable in the clause (no outcome
+  // word, e.g. "triple play" alone or "triple play unassisted") defaults to FC.
+  if (!kind && play.triplePlay) {
+    kind = 'outcome'
+    play.code = 'FC'
   }
 
   if (!kind) {
@@ -197,13 +229,11 @@ export function parsePlay(transcript, context) {
       rest = modHit.rest
     }
 
-    const runs = readRunCount(rest)
+    const { value: runs, rest: afterRuns } = extractRunCount(rest)
+    rest = afterRuns
     if (runs !== null) {
       if (play.code === 'SAC') play.sacRuns = runs
       else play.runnersScored = runs
-      rest = rest.replace(/\b(one|two|three|four|five|\d)\b/, ' ')
-                 .replace(/\b(runs?|scored|tagged up|cleared the bases)\b/g, ' ')
-                 .replace(/\s+/g, ' ').trim()
     }
 
     // A chain overrides the single-fielder assignment from the zone block.

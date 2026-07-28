@@ -240,3 +240,49 @@ describe('parsePlay — modifiers and chains', () => {
     expect(r.play.putout2).toBe('Kim')
   })
 })
+
+describe('parsePlay — run count precision and triple play fallthrough', () => {
+  it('prefers the number nearest the keyword over a leftover chain digit', () => {
+    const r = parsePlay('fielders choice 6 4 3 one run scored', ctx)
+    expect(r.play.runnersScored).toBe(1)
+  })
+
+  it('finds the number even with a word between it and the keyword', () => {
+    const r = parsePlay('single two runners scored', ctx)
+    expect(r.play.runnersScored).toBe(2)
+  })
+
+  it('reads a singular sac fly runner count', () => {
+    expect(parsePlay('sac fly one tagged up', ctx).play.sacRuns).toBe(1)
+  })
+
+  it('leaves runnersScored null for a bare chain with no run keyword', () => {
+    const r = parsePlay('fielders choice 6 4 3', ctx)
+    expect(r.play.runnersScored).toBeNull()
+  })
+
+  it('parses a bare triple play with no elaboration', () => {
+    const r = parsePlay('triple play', ctx)
+    expect(r.ok).toBe(true)
+    expect(r.play.code).toBe('FC')
+    expect(r.play.triplePlay).toBe(true)
+  })
+
+  it('parses a triple play with a numeric chain and assigns the full chain', () => {
+    const r = parsePlay('triple play 6 4 3', ctx)
+    expect(r.ok).toBe(true)
+    expect(r.play.code).toBe('FC')
+    expect(r.play.triplePlay).toBe(true)
+    expect(r.play.assist).toBe('Sarah')
+    expect(r.play.putout).toBe('Beth')
+    expect(r.play.assist2).toBe('Beth')
+    expect(r.play.putout2).toBe('Kim')
+  })
+
+  it('parses a triple play elaborated with "unassisted"', () => {
+    const r = parsePlay('triple play unassisted', ctx)
+    expect(r.ok).toBe(true)
+    expect(r.play.code).toBe('FC')
+    expect(r.play.triplePlay).toBe(true)
+  })
+})
