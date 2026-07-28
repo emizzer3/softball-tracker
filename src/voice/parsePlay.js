@@ -212,11 +212,17 @@ export function parsePlay(transcript, context) {
     // own single-fielder guess, which would otherwise starve the chain.
     const chain = readChain(preChainRest, context)
     if (!isTheirs && chain.length >= 2) {
-      play.assist = chain[0]
-      play.putout = chain[1]
-      if (chain.length >= 3) {
-        play.assist2 = chain[1]
-        play.putout2 = chain[2]
+      // A chain is still fielder credit, same as the zone/bare-name paths
+      // above: hits/walks/strikeouts must not receive assist/putout from it.
+      // The phrase is still consumed from `rest` below regardless, so a
+      // non-credit chain doesn't leak its tokens into `unmatched`.
+      if (wantsFielder) {
+        play.assist = chain[0]
+        play.putout = chain[1]
+        if (chain.length >= 3) {
+          play.assist2 = chain[1]
+          play.putout2 = chain[2]
+        }
       }
       for (const name of chain) {
         const first = normalize(name.split(' ')[0])

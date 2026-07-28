@@ -215,4 +215,28 @@ describe('parsePlay — modifiers and chains', () => {
     const loaded = { ...ctx, bases: [true, true, true] }
     expect(parsePlay('double cleared the bases', loaded).play.runnersScored).toBe(3)
   })
+
+  it('does not credit a fielder chain on a code outside FIELDER_CREDIT_CODES', () => {
+    for (const phrase of ['single short to first', 'walk short to first', 'home run short to first']) {
+      const r = parsePlay(phrase, ctx)
+      expect(r.play.assist).toBeNull()
+      expect(r.play.putout).toBeNull()
+      expect(r.play.assist2).toBeNull()
+      expect(r.play.putout2).toBeNull()
+    }
+  })
+
+  it('still assigns a two-link chain for a ground out (credit code)', () => {
+    const r = parsePlay('ground out short to first', ctx)
+    expect(r.play.assist).toBe('Sarah')
+    expect(r.play.putout).toBe('Kim')
+  })
+
+  it('still assigns a full three-link chain for a fielders choice (credit code)', () => {
+    const r = parsePlay('fielders choice 6 4 3', ctx)
+    expect(r.play.assist).toBe('Sarah')
+    expect(r.play.putout).toBe('Beth')
+    expect(r.play.assist2).toBe('Beth')
+    expect(r.play.putout2).toBe('Kim')
+  })
 })
