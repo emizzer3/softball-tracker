@@ -262,6 +262,25 @@ export function parsePlay(transcript, context) {
     }
   }
 
+  // A home run scores the batter, so it can produce a run with empty bases.
+  // Every other code needs actual runners to bring home.
+  const runnersOn = (context?.bases || []).filter(Boolean).length
+  const claimedRuns = play.code === 'SAC' ? play.sacRuns : (play.runnersScored ?? 0)
+  if (claimedRuns > 0 && play.code !== 'HR') {
+    if (runnersOn === 0) {
+      return {
+        ok: false, reason: 'impossible_state',
+        detail: `${claimedRuns} runner(s) scored but the bases are empty`, transcript,
+      }
+    }
+    if (claimedRuns > runnersOn) {
+      return {
+        ok: false, reason: 'impossible_state',
+        detail: `${claimedRuns} runner(s) scored but only ${runnersOn} on base`, transcript,
+      }
+    }
+  }
+
   const unmatched = rest.split(' ').filter(w => w && !FILLER.has(w))
 
   return {

@@ -198,8 +198,8 @@ describe('parsePlay — modifiers and chains', () => {
   })
 
   it('reads sac fly runner counts', () => {
-    const onThird = { ...ctx, bases: [false, false, true] }
-    expect(parsePlay('sac fly two tagged up', onThird).play.sacRuns).toBe(2)
+    const onSecondAndThird = { ...ctx, bases: [false, true, true] }
+    expect(parsePlay('sac fly two tagged up', onSecondAndThird).play.sacRuns).toBe(2)
   })
 
   it('reads an explicit run count', () => {
@@ -243,17 +243,20 @@ describe('parsePlay — modifiers and chains', () => {
 
 describe('parsePlay — run count precision and triple play fallthrough', () => {
   it('prefers the number nearest the keyword over a leftover chain digit', () => {
-    const r = parsePlay('fielders choice 6 4 3 one run scored', ctx)
+    const onFirst = { ...ctx, bases: [true, false, false] }
+    const r = parsePlay('fielders choice 6 4 3 one run scored', onFirst)
     expect(r.play.runnersScored).toBe(1)
   })
 
   it('finds the number even with a word between it and the keyword', () => {
-    const r = parsePlay('single two runners scored', ctx)
+    const onFirstAndSecond = { ...ctx, bases: [true, true, false] }
+    const r = parsePlay('single two runners scored', onFirstAndSecond)
     expect(r.play.runnersScored).toBe(2)
   })
 
   it('reads a singular sac fly runner count', () => {
-    expect(parsePlay('sac fly one tagged up', ctx).play.sacRuns).toBe(1)
+    const onThird = { ...ctx, bases: [false, false, true] }
+    expect(parsePlay('sac fly one tagged up', onThird).play.sacRuns).toBe(1)
   })
 
   it('leaves runnersScored null for a bare chain with no run keyword', () => {
@@ -284,5 +287,37 @@ describe('parsePlay — run count precision and triple play fallthrough', () => 
     expect(r.ok).toBe(true)
     expect(r.play.code).toBe('FC')
     expect(r.play.triplePlay).toBe(true)
+  })
+})
+
+describe('parsePlay — state validation', () => {
+  it('rejects runners scoring with empty bases', () => {
+    const r = parsePlay('single two runs scored', ctx)
+    expect(r.ok).toBe(false)
+    expect(r.reason).toBe('impossible_state')
+    expect(r.detail).toMatch(/bases/i)
+  })
+
+  it('allows a home run to score with empty bases', () => {
+    const r = parsePlay('home run one run scored', ctx)
+    expect(r.ok).toBe(true)
+  })
+
+  it('rejects more runners scoring than are on base', () => {
+    const oneOn = { ...ctx, bases: [true, false, false] }
+    const r = parsePlay('single three runs scored', oneOn)
+    expect(r.ok).toBe(false)
+    expect(r.reason).toBe('impossible_state')
+  })
+
+  it('rejects a sac fly with nobody on base', () => {
+    const r = parsePlay('sac fly one tagged up', ctx)
+    expect(r.ok).toBe(false)
+    expect(r.reason).toBe('impossible_state')
+  })
+
+  it('accepts a sac fly with a runner on third', () => {
+    const onThird = { ...ctx, bases: [false, false, true] }
+    expect(parsePlay('sac fly one tagged up', onThird).ok).toBe(true)
   })
 })
