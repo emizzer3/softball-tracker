@@ -5,6 +5,7 @@
 import {
   normalize, OUTCOME_SYNONYMS, COUNT_SYNONYMS,
   ZONE_SYNONYMS, ZONE_CENTROIDS, POSITION_NUMBERS, MODIFIER_SYNONYMS,
+  ACTION_SYNONYMS,
 } from './vocabulary'
 
 // Codes where a fielder is part of the play. `play.putout` means "fielder
@@ -35,6 +36,7 @@ const OUTCOME_INDEX = phraseIndex(OUTCOME_SYNONYMS)
 const COUNT_INDEX = phraseIndex(COUNT_SYNONYMS)
 const ZONE_INDEX = phraseIndex(ZONE_SYNONYMS)
 const MODIFIER_INDEX = phraseIndex(MODIFIER_SYNONYMS)
+const ACTION_INDEX = phraseIndex(ACTION_SYNONYMS)
 
 const NUMBER_WORDS = {
   one: 1, two: 2, three: 3, four: 4, five: 5,
@@ -98,6 +100,7 @@ function consume(text, index) {
 const FILLER = new Set([
   'a', 'an', 'the', 'to', 'at', 'by', 'into', 'in', 'on', 'it', 'was', 'is',
   'he', 'she', 'they', 'we', 'us', 'got', 'for', 'of', 'with', 'up', 'out',
+  'rbi', 'that', 'make', 'runner', 'stealing', 'base',
 ])
 
 // Reverse of context.playerPositions: position -> player name.
@@ -135,10 +138,18 @@ export function resolveFielder(token, context) {
   return byFirstName || null
 }
 
+// "their" on the raw (pre-strip) text — used by the Tier 3 action branch,
+// which must decide fielder credit before the shared their/our/its strip
+// below has run. Distinct from the `isTheirs` local used by the outcome
+// pipeline, which reads the already-partially-consumed `rest`.
+function isTheirsIn(text) {
+  return /\btheir\b/.test(text)
+}
+
 export function parsePlay(transcript, context) {
   const text = normalize(transcript)
   if (!text) {
-    return { ok: false, reason: 'no_outcome', detail: 'empty utterance', transcript }
+    return { ok: false, reason: 'no_outcome', detail: 'empty utterance', transcript, action: null }
   }
 
   const play = emptyPlay()
@@ -156,14 +167,51 @@ export function parsePlay(transcript, context) {
 
   let kind = null
   let count = null
+  let action = null
 
-  // Outcomes are tried before counts so "ball four" resolves to BB, not a ball.
-  const outcomeHit = consume(rest, OUTCOME_INDEX)
+  // Tier 3 actions are tried first, before outcomes or counts: "caught
+  // stealing" must not be read as a flyout via the "caught" synonym for F.
+  const actionHit = consume(rest, ACTION_INDEX)
+  if (actionHit) {
+    action = actionHit.key
+    rest = actionHit.rest
+    kind = 'action'
+
+    if (action === 'rbiFix') {
+      // extractRunCount needs a runs/scored/tagged-up keyword to anchor its
+      // nearest-preceding-number search; "rbi" alone isn't one, so append a
+      // synthetic "runs" token to give it that anchor. Only adopt the
+      // stripped rest when a count was actually found — otherwise leave
+      // `rest` untouched rather than leaking the synthetic word into it.
+      const { value: runs, rest: afterRuns } = extractRunCount(`${rest} runs`)
+      if (runs !== null) {
+        play.runnersScored = runs
+        rest = afterRuns
+      }
+    }
+
+    // Fielder credit on a runner-out action is gated solely by "their" on
+    // the original text, not by FIELDER_CREDIT_CODES/wantsFielder below:
+    // actions carry no play.code, so that outcome-only gate never applies
+    // here. This is a parallel, action-specific credit gate, not a fourth
+    // variant of the outcome credit gate.
+    if (action === 'runnerOut' && !isTheirsIn(text)) {
+      const chain = readChain(rest, context)
+      if (chain.length >= 2) { play.assist = chain[0]; play.putout = chain[1] }
+      else if (chain.length === 1) { play.putout = chain[0] }
+    }
+  }
+
+  // Outcomes are tried before counts so "ball four" resolves to BB, not a
+  // ball. Both are skipped once an action has already claimed `kind`, so
+  // leftover words from an action phrase (e.g. a fielder chain) can never
+  // be reinterpreted as an outcome or count.
+  const outcomeHit = kind ? null : consume(rest, OUTCOME_INDEX)
   if (outcomeHit) {
     play.code = outcomeHit.key
     rest = outcomeHit.rest
     kind = 'outcome'
-  } else {
+  } else if (!kind) {
     const countHit = consume(rest, COUNT_INDEX)
     if (countHit) {
       count = countHit.key
@@ -180,7 +228,7 @@ export function parsePlay(transcript, context) {
   }
 
   if (!kind) {
-    return { ok: false, reason: 'no_outcome', detail: `no outcome or count in "${text}"`, transcript }
+    return { ok: false, reason: 'no_outcome', detail: `no outcome or count in "${text}"`, transcript, action }
   }
 
   // "their" suppresses fielder credit: opponents are not on our roster and
@@ -206,7 +254,7 @@ export function parsePlay(transcript, context) {
         if (!name) {
           return {
             ok: false, reason: 'unknown_player',
-            detail: `nobody is playing ${zoneHit.key}`, transcript,
+            detail: `nobody is playing ${zoneHit.key}`, transcript, action,
           }
         }
         play.putout = name
@@ -263,20 +311,25 @@ export function parsePlay(transcript, context) {
   }
 
   // A home run scores the batter, so it can produce a run with empty bases.
-  // Every other code needs actual runners to bring home.
-  const runnersOn = (context?.bases || []).filter(Boolean).length
-  const claimedRuns = play.code === 'SAC' ? play.sacRuns : (play.runnersScored ?? 0)
-  if (claimedRuns > 0 && play.code !== 'HR') {
-    if (runnersOn === 0) {
-      return {
-        ok: false, reason: 'impossible_state',
-        detail: `${claimedRuns} runner(s) scored but the bases are empty`, transcript,
+  // Every other code needs actual runners to bring home. This validation is
+  // outcome-only: a Tier 3 action's runnersScored (e.g. rbiFix correcting a
+  // past at-bat, "make that two rbi") is not a live baserunning claim against
+  // the current bases and must not be checked against context.bases here.
+  if (kind === 'outcome') {
+    const runnersOn = (context?.bases || []).filter(Boolean).length
+    const claimedRuns = play.code === 'SAC' ? play.sacRuns : (play.runnersScored ?? 0)
+    if (claimedRuns > 0 && play.code !== 'HR') {
+      if (runnersOn === 0) {
+        return {
+          ok: false, reason: 'impossible_state',
+          detail: `${claimedRuns} runner(s) scored but the bases are empty`, transcript, action,
+        }
       }
-    }
-    if (claimedRuns > runnersOn) {
-      return {
-        ok: false, reason: 'impossible_state',
-        detail: `${claimedRuns} runner(s) scored but only ${runnersOn} on base`, transcript,
+      if (claimedRuns > runnersOn) {
+        return {
+          ok: false, reason: 'impossible_state',
+          detail: `${claimedRuns} runner(s) scored but only ${runnersOn} on base`, transcript, action,
+        }
       }
     }
   }
@@ -286,6 +339,7 @@ export function parsePlay(transcript, context) {
   return {
     ok: true,
     kind,
+    action,
     confidence: unmatched.length === 0 ? 'high' : 'low',
     count,
     play,

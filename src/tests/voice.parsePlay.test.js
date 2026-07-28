@@ -335,3 +335,53 @@ describe('parsePlay — state validation', () => {
     expect(parsePlay('walk one run scored', loaded).ok).toBe(true)
   })
 })
+
+describe('parsePlay — Tier 3 actions', () => {
+  it('parses caught stealing as a runner out', () => {
+    const r = parsePlay('caught stealing', ctx)
+    expect(r.ok).toBe(true)
+    expect(r.kind).toBe('action')
+    expect(r.action).toBe('runnerOut')
+  })
+
+  it('parses picked off as a runner out', () => {
+    expect(parsePlay('picked off', ctx).action).toBe('runnerOut')
+  })
+
+  it('credits the fielder on a runner out', () => {
+    const r = parsePlay('caught stealing short to second', ctx)
+    expect(r.play.assist).toBe('Sarah')
+    expect(r.play.putout).toBe('Beth')
+  })
+
+  it('credits no fielder when the runner out was theirs', () => {
+    const r = parsePlay('their runner caught stealing', ctx)
+    expect(r.action).toBe('runnerOut')
+    expect(r.play.putout).toBeNull()
+  })
+
+  it('parses a stolen base', () => {
+    expect(parsePlay('stolen base', ctx).action).toBe('stolenBase')
+  })
+
+  it('parses undo phrases', () => {
+    expect(parsePlay('scratch that', ctx).action).toBe('undo')
+    expect(parsePlay('undo', ctx).action).toBe('undo')
+  })
+
+  it('parses an rbi correction with its count', () => {
+    const r = parsePlay('make that two rbi', ctx)
+    expect(r.action).toBe('rbiFix')
+    expect(r.play.runnersScored).toBe(2)
+  })
+
+  it('leaves action null on ordinary outcomes', () => {
+    expect(parsePlay('single', ctx).action).toBeNull()
+  })
+
+  it('does not read "caught stealing" as a flyout', () => {
+    const r = parsePlay('caught stealing', ctx)
+    expect(r.play.code).not.toBe('F')
+    expect(r.play.code).toBeNull()
+  })
+})

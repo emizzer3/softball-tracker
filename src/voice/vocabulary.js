@@ -60,6 +60,15 @@ export const ZONE_SYNONYMS = {
   EF:   ['extra', 'extra fielder', 'rover', 'short fielder'],
 }
 
+// Tier 3: actions that are not at-bat outcomes. Phase 1 parses these only;
+// wiring them to TrackerPage happens in Phase 4.
+export const ACTION_SYNONYMS = {
+  runnerOut:  ['caught stealing', 'picked off', 'thrown out stealing', 'runner out'],
+  stolenBase: ['stolen base', 'stole second', 'stole third', 'swiped a bag'],
+  undo:       ['scratch that', 'undo', 'take that back', 'ignore that'],
+  rbiFix:     ['make that', 'correct that to'],
+}
+
 // Representative {x,y} points in the SoftballField viewBox (280x260, home at 140,250).
 // Outfield points sit at radius ~140 from home, one per quarter of the 90-degree wedge.
 export const ZONE_CENTROIDS = {
