@@ -243,14 +243,16 @@ describe('parsePlay — modifiers and chains', () => {
 
 describe('parsePlay — run count precision and triple play fallthrough', () => {
   it('prefers the number nearest the keyword over a leftover chain digit', () => {
-    const onFirst = { ...ctx, bases: [true, false, false] }
-    const r = parsePlay('fielders choice 6 4 3 one run scored', onFirst)
+    // 6-4-3 forces the runner from first at second and retires the batter at
+    // first, so the run has to come from a runner the chain never touches.
+    const firstAndThird = { ...ctx, bases: [true, false, true] }
+    const r = parsePlay('fielders choice 6 4 3 one run scored', firstAndThird)
     expect(r.play.runnersScored).toBe(1)
   })
 
   it('finds the number even with a word between it and the keyword', () => {
-    const onFirstAndSecond = { ...ctx, bases: [true, true, false] }
-    const r = parsePlay('single two runners scored', onFirstAndSecond)
+    const secondAndThird = { ...ctx, bases: [false, true, true] }
+    const r = parsePlay('single two runners scored', secondAndThird)
     expect(r.play.runnersScored).toBe(2)
   })
 
@@ -319,5 +321,17 @@ describe('parsePlay — state validation', () => {
   it('accepts a sac fly with a runner on third', () => {
     const onThird = { ...ctx, bases: [false, false, true] }
     expect(parsePlay('sac fly one tagged up', onThird).ok).toBe(true)
+  })
+
+  it('accepts a grand slam scoring four with the bases loaded', () => {
+    const loaded = { ...ctx, bases: [true, true, true] }
+    const r = parsePlay('home run four runs scored', loaded)
+    expect(r.ok).toBe(true)
+    expect(r.play.runnersScored).toBe(4)
+  })
+
+  it('accepts a bases-loaded walk forcing in a run', () => {
+    const loaded = { ...ctx, bases: [true, true, true] }
+    expect(parsePlay('walk one run scored', loaded).ok).toBe(true)
   })
 })
