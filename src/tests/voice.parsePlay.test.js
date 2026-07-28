@@ -80,3 +80,41 @@ describe('parsePlay — outcome codes', () => {
     expect(parsePlay('single', ctx).confidence).toBe('high')
   })
 })
+
+import { ZONE_CENTROIDS } from '../voice/vocabulary'
+
+describe('parsePlay — hit zones', () => {
+  it('maps right field to the RF zone and its centroid', () => {
+    const r = parsePlay('single into right field', ctx)
+    expect(r.play.hitZone).toBe('RF')
+    expect(r.play.hitLocation).toEqual(ZONE_CENTROIDS.RF)
+  })
+
+  it('prefers left center over left', () => {
+    expect(parsePlay('double to left center', ctx).play.hitZone).toBe('LC')
+  })
+
+  it('maps bare right to RF', () => {
+    expect(parsePlay('single to right', ctx).play.hitZone).toBe('RF')
+  })
+
+  it('maps shortstop to SS', () => {
+    expect(parsePlay('ground out to shortstop', ctx).play.hitZone).toBe('SS')
+  })
+
+  it('leaves location null when no zone is spoken', () => {
+    const r = parsePlay('single', ctx)
+    expect(r.play.hitZone).toBeNull()
+    expect(r.play.hitLocation).toBeNull()
+  })
+
+  it('does not treat the zone word as unmatched', () => {
+    const r = parsePlay('single into right field', ctx)
+    expect(r.unmatched).toEqual([])
+    expect(r.confidence).toBe('high')
+  })
+
+  it('does not assign a zone to a count event', () => {
+    expect(parsePlay('strike', ctx).play.hitZone).toBeNull()
+  })
+})
