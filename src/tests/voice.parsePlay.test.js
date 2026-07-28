@@ -170,3 +170,49 @@ describe('parsePlay — fielder resolution', () => {
     expect(r.play.putout).toBeNull()
   })
 })
+
+describe('parsePlay — modifiers and chains', () => {
+  it('flags a double play', () => {
+    expect(parsePlay('fielders choice turned two', ctx).play.doublePlay).toBe(true)
+  })
+
+  it('flags a triple play', () => {
+    const r = parsePlay('triple play', ctx)
+    expect(r.play.triplePlay).toBe(true)
+    expect(r.play.code).not.toBe('3B')
+  })
+
+  it('assigns a two-link chain as assist then putout', () => {
+    const r = parsePlay('ground out short to first', ctx)
+    expect(r.play.assist).toBe('Sarah')
+    expect(r.play.putout).toBe('Kim')
+  })
+
+  it('assigns a three-link numeric chain across both putout pairs', () => {
+    const r = parsePlay('fielders choice turned two 6 4 3', ctx)
+    expect(r.play.assist).toBe('Sarah')
+    expect(r.play.putout).toBe('Beth')
+    expect(r.play.assist2).toBe('Beth')
+    expect(r.play.putout2).toBe('Kim')
+    expect(r.play.doublePlay).toBe(true)
+  })
+
+  it('reads sac fly runner counts', () => {
+    const onThird = { ...ctx, bases: [false, false, true] }
+    expect(parsePlay('sac fly two tagged up', onThird).play.sacRuns).toBe(2)
+  })
+
+  it('reads an explicit run count', () => {
+    const loaded = { ...ctx, bases: [true, true, true] }
+    expect(parsePlay('single two runs scored', loaded).play.runnersScored).toBe(2)
+  })
+
+  it('leaves runnersScored null when advancement is not stated', () => {
+    expect(parsePlay('single', ctx).play.runnersScored).toBeNull()
+  })
+
+  it('treats cleared the bases as three runs', () => {
+    const loaded = { ...ctx, bases: [true, true, true] }
+    expect(parsePlay('double cleared the bases', loaded).play.runnersScored).toBe(3)
+  })
+})

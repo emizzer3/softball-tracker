@@ -4,7 +4,7 @@
 
 import {
   normalize, OUTCOME_SYNONYMS, COUNT_SYNONYMS,
-  ZONE_SYNONYMS, ZONE_CENTROIDS, POSITION_NUMBERS,
+  ZONE_SYNONYMS, ZONE_CENTROIDS, POSITION_NUMBERS, MODIFIER_SYNONYMS,
 } from './vocabulary'
 
 // Codes where a fielder is part of the play. `play.putout` means "fielder
@@ -34,6 +34,30 @@ function phraseIndex(table) {
 const OUTCOME_INDEX = phraseIndex(OUTCOME_SYNONYMS)
 const COUNT_INDEX = phraseIndex(COUNT_SYNONYMS)
 const ZONE_INDEX = phraseIndex(ZONE_SYNONYMS)
+const MODIFIER_INDEX = phraseIndex(MODIFIER_SYNONYMS)
+
+const NUMBER_WORDS = {
+  one: 1, two: 2, three: 3, four: 4, five: 5,
+  1: 1, 2: 2, 3: 3, 4: 4, 5: 5,
+}
+
+// Pull an explicit run count out of the clause. Returns null when unstated.
+function readRunCount(text) {
+  if (/\bcleared the bases\b/.test(text)) return 3
+  const m = text.match(/\b(one|two|three|four|five|\d)\b(?=[^.]*\b(runs?|scored|tagged up)\b)/)
+  if (!m) return null
+  return NUMBER_WORDS[m[1]] ?? Number(m[1])
+}
+
+// Collect an ordered fielder chain: "short to first", "6 4 3".
+function readChain(text, context) {
+  const chain = []
+  for (const token of text.split(' ')) {
+    const name = resolveFielder(token, context)
+    if (name && !chain.includes(name)) chain.push(name)
+  }
+  return chain
+}
 
 // Consume the first matching phrase from `text`, returning the key and the
 // remaining text with that phrase removed. Returns null when nothing matches.
@@ -92,6 +116,19 @@ export function parsePlay(transcript, context) {
 
   const play = emptyPlay()
   let rest = text
+
+  // "triple play" must not be swallowed by the "triple" outcome synonym.
+  if (/\btriple play\b/.test(rest)) {
+    play.triplePlay = true
+    rest = rest.replace(/\btriple play\b/, ' ').replace(/\s+/g, ' ').trim()
+    if (!rest) {
+      return {
+        ok: true, kind: 'outcome', confidence: 'high', count: null,
+        play: { ...play, code: 'FC' }, unmatched: [], transcript,
+      }
+    }
+  }
+
   let kind = null
   let count = null
 
@@ -121,6 +158,10 @@ export function parsePlay(transcript, context) {
 
   if (kind === 'outcome') {
     const wantsFielder = FIELDER_CREDIT_CODES.has(play.code)
+    // Snapshot before zone/name resolution consumes tokens, so a chain like
+    // "short to first" or "6 4 3" is still fully visible even after the
+    // single-fielder logic below has already eaten one of its tokens.
+    const preChainRest = rest
 
     const zoneHit = consume(rest, ZONE_INDEX)
     if (zoneHit) {
@@ -148,6 +189,40 @@ export function parsePlay(transcript, context) {
           break
         }
       }
+    }
+
+    const modHit = consume(rest, MODIFIER_INDEX)
+    if (modHit) {
+      play[modHit.key] = true
+      rest = modHit.rest
+    }
+
+    const runs = readRunCount(rest)
+    if (runs !== null) {
+      if (play.code === 'SAC') play.sacRuns = runs
+      else play.runnersScored = runs
+      rest = rest.replace(/\b(one|two|three|four|five|\d)\b/, ' ')
+                 .replace(/\b(runs?|scored|tagged up|cleared the bases)\b/g, ' ')
+                 .replace(/\s+/g, ' ').trim()
+    }
+
+    // A chain overrides the single-fielder assignment from the zone block.
+    // Read from the pre-zone snapshot, not `rest`: the zone/name block above
+    // may have already consumed one chain token (e.g. a bare numeral) for its
+    // own single-fielder guess, which would otherwise starve the chain.
+    const chain = readChain(preChainRest, context)
+    if (!isTheirs && chain.length >= 2) {
+      play.assist = chain[0]
+      play.putout = chain[1]
+      if (chain.length >= 3) {
+        play.assist2 = chain[1]
+        play.putout2 = chain[2]
+      }
+      for (const name of chain) {
+        const first = normalize(name.split(' ')[0])
+        rest = rest.replace(new RegExp(`\\b${first}\\b`), ' ')
+      }
+      rest = rest.replace(/\b[1-6]\b/g, ' ').replace(/\s+/g, ' ').trim()
     }
   }
 
