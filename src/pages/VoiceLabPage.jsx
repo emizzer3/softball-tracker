@@ -9,12 +9,80 @@ const MOCK_ORDER = ['Emily', 'Beth', 'Sarah', 'Kim']
 const MOCK_POSITIONS = { Emily: 'LF', Beth: '2B', Sarah: 'SS', Kim: '1B' }
 const BASE_LABELS = ['1st', '2nd', '3rd']
 
+// Mirrors BASE_CONTEXT in src/tests/voice.corpus.test.js:33-40. Kept in sync
+// by hand (the test file can't be imported into shipped app code — it pulls
+// in vitest globals and the whole corpus fixture). If that fixture's
+// defaults ever change, update this too, or the "only emit fields that
+// differ from the default" logic below will emit noise or omit real
+// overrides.
+const CORPUS_BASE_CONTEXT = {
+  battingOrder: MOCK_ORDER,
+  playerPositions: { Sarah: 'SS', Beth: '2B', Kim: '1B', Emily: 'LF' },
+  bases: [false, false, false],
+  outs: 0,
+  isOurBatting: true,
+  batterType: 'BBH',
+}
+
+// Mirrors runEntry()'s reduction in src/tests/voice.corpus.test.js:49-63 —
+// this is what turns a raw parseUtterance() result into the `expected` shape
+// corpus fixture entries are actually written in. Kept in sync by hand; if
+// runEntry() changes its reduction, update this too.
+export function reduceToExpected(result) {
+  const okEvents = result.events.filter(e => e.ok)
+  const failedEvents = result.events.filter(e => !e.ok)
+  return {
+    codes: okEvents.filter(e => e.kind === 'outcome').map(e => e.play.code),
+    hitZones: okEvents.filter(e => e.kind === 'outcome').map(e => e.play.hitZone),
+    counts: okEvents.filter(e => e.kind === 'count').map(e => e.count),
+    actions: okEvents.filter(e => e.kind === 'action').map(e => e.action),
+    failures: failedEvents.map(e => e.reason),
+    unmatched: okEvents.flatMap(e => e.unmatched),
+  }
+}
+
+// runEntry() spreads entry.context over its own BASE_CONTEXT, so a field
+// that already matches the default doesn't need to travel with the entry —
+// only emit what actually differs, which is also what makes non-default
+// setups (toggled bases, outs, batter type) legible instead of silently lost.
+function contextOverrides(context) {
+  const overrides = {}
+  for (const key of Object.keys(CORPUS_BASE_CONTEXT)) {
+    if (JSON.stringify(context[key]) !== JSON.stringify(CORPUS_BASE_CONTEXT[key])) {
+      overrides[key] = context[key]
+    }
+  }
+  return overrides
+}
+
+// Builds a complete, paste-ready src/tests/fixtures/voice-corpus.json entry
+// from one parse: verbatim utterance, the context overrides actually in
+// effect, a status/note the user reviews and edits, and `expected` reduced
+// exactly like runEntry() would. This — not the raw parseUtterance() dump —
+// is what should get copied into the fixture.
+export function buildCorpusEntry(transcript, context, result) {
+  const failed = result.events.some(e => !e.ok)
+  return {
+    utterance: transcript,
+    context: contextOverrides(context),
+    status: failed ? 'gap' : 'verified',
+    expected: reduceToExpected(result),
+    note: failed
+      ? 'TODO: describe why the parser gets this wrong (or fix the gap and flip to verified)'
+      : '',
+  }
+}
+
 export default function VoiceLabPage({ onBack }) {
   const [text, setText] = useState('')
   const [bases, setBases] = useState([false, false, false])
   const [outs, setOuts] = useState(0)
   const [batterType, setBatterType] = useState('BBH')
   const [result, setResult] = useState(null)
+  // Snapshot of the context actually used to produce `result` — not the live
+  // `context` below, which can drift the moment the user toggles a base
+  // after parsing. The corpus entry must reflect what was actually parsed.
+  const [parsedContext, setParsedContext] = useState(null)
 
   const context = {
     battingOrder: MOCK_ORDER,
@@ -26,6 +94,11 @@ export default function VoiceLabPage({ onBack }) {
 
   function toggleBase(i) {
     setBases(b => b.map((v, j) => (j === i ? !v : v)))
+  }
+
+  function handleParse() {
+    setParsedContext(context)
+    setResult(parseUtterance(text, context))
   }
 
   return (
@@ -73,7 +146,7 @@ export default function VoiceLabPage({ onBack }) {
           rows={2} placeholder="single into right field, second scored"
           className="w-full border rounded-lg p-2 text-sm"
         />
-        <button onClick={() => setResult(parseUtterance(text, context))}
+        <button onClick={handleParse}
           className="btn btn-primary btn-md w-full">Parse</button>
       </div>
 
@@ -85,10 +158,21 @@ export default function VoiceLabPage({ onBack }) {
         />
       )}
 
+      {result && parsedContext && (
+        <details className="card p-3">
+          <summary className="text-xs font-bold uppercase tracking-wide text-gray-500 cursor-pointer">
+            Corpus entry (paste-ready — copy into voice-corpus.json)
+          </summary>
+          <pre className="text-[10px] overflow-x-auto mt-2">
+            {JSON.stringify(buildCorpusEntry(result.transcript, parsedContext, result), null, 2)}
+          </pre>
+        </details>
+      )}
+
       {result && (
         <details className="card p-3">
           <summary className="text-xs font-bold uppercase tracking-wide text-gray-500 cursor-pointer">
-            Raw result (copy for corpus fixture)
+            Raw parseUtterance() output (debug only — not the corpus shape)
           </summary>
           <pre className="text-[10px] overflow-x-auto mt-2">{JSON.stringify(result, null, 2)}</pre>
         </details>
