@@ -14,6 +14,15 @@
 // Every zone synonym is walked, not just one representative per zone, so a
 // bug tied to a specific phrasing ("left fielder" vs "left") shows up here
 // rather than being averaged away.
+//
+// READ THIS BEFORE TRUSTING A GREEN RUN. A passing round-trip proves only
+// that everything already IN the tables parses back to what produced it. It
+// cannot tell you the vocabulary is complete, because the generator only ever
+// emits phrases the tables already contain. Known gaps that this oracle is
+// structurally blind to, and will stay green in spite of: OUTCOME_SYNONYMS has
+// no bare "hit", so "hit into right field" fails to parse; and rbiFix swallows
+// whatever follows it. Missing synonyms are found by the corpus and the
+// sandbox, from real utterances — never here.
 
 import { OUTCOME_SYNONYMS, ZONE_SYNONYMS } from './vocabulary'
 
