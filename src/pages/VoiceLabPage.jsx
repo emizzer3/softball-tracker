@@ -10,7 +10,8 @@ const MOCK_ORDER = ['Emily', 'Beth', 'Sarah', 'Kim']
 const MOCK_POSITIONS = { Emily: 'LF', Beth: '2B', Sarah: 'SS', Kim: '1B' }
 const BASE_LABELS = ['1st', '2nd', '3rd']
 
-// Mirrors BASE_CONTEXT in src/tests/voice.corpus.test.js:33-40. Kept in sync
+// Mirrors BASE_CONTEXT in src/tests/voice.corpus.test.js (search that name —
+// line numbers drift). Kept in sync
 // by hand (the test file can't be imported into shipped app code — it pulls
 // in vitest globals and the whole corpus fixture). If that fixture's
 // defaults ever change, update this too, or the "only emit fields that

@@ -43,10 +43,11 @@ const BASE_CONTEXT = {
 const KNOWN_FAILING_COUNT = 2
 
 // Run one corpus entry through parseUtterance and reduce the result down to
-// the shape `expected` is written in: ordered outcome codes/zones, ordered
-// count values, ordered action names, ordered failure reasons, and the
-// flattened unmatched tokens of every event that DID parse. Fields the
-// fixture omits default to "nothing of that kind is expected" ([]).
+// the shape `expected` is written in. The reduction itself lives in
+// src/voice/reduceResult.js — the single source shared with the Voice Lab, so
+// entries the sandbox emits cannot drift from what this asserts. See that file
+// for the exact fields. Fields the fixture omits default to "nothing of that
+// kind is expected" ([]) at the comparison site below.
 function runEntry(entry) {
   const context = { ...BASE_CONTEXT, ...(entry.context || {}) }
   return reduceResult(parseUtterance(entry.utterance, context))

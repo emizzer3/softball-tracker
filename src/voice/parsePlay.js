@@ -345,14 +345,15 @@ export function parsePlay(transcript, context) {
       // A chain is still fielder credit, same as the zone/bare-name paths
       // above: hits/walks/strikeouts must not receive assist/putout from it.
       //
-      // KNOWN GAP, do not trust a comment here claiming otherwise: the strip
-      // below matches the RESOLVED NAME, which never equals the spoken word in
-      // a word-form chain. So "walk short to first" correctly assigns no
-      // credit but still leaves "short" in `unmatched` at low confidence.
-      // Digit chains strip cleanly; word chains do not. The action tier
-      // (readChain's caller above) already solves this by filtering on the
-      // original token instead — unify on THAT technique, not this one, when
-      // the credit paths are consolidated.
+      // KNOWN GAP, verified rather than assumed: the strip below matches the
+      // RESOLVED NAME, which never equals the spoken word in a word-form
+      // chain. "walk short to first" correctly assigns no credit, but the
+      // zone block above has already eaten "short" (as hitZone SS), so what
+      // actually leaks is the SECOND chain word: unmatched ['first'], low
+      // confidence. Digit chains strip cleanly via the \b[1-6]\b sweep below;
+      // word chains do not. The action tier (readChain's caller above) already
+      // solves this by filtering on the original token — unify on THAT
+      // technique, not this one, when the credit paths are consolidated.
       if (wantsFielder) {
         play.assist = chain[0]
         play.putout = chain[1]

@@ -28,11 +28,15 @@ export function reduceResult(result) {
     failures: failedEvents.map(e => e.reason),
     unmatched: okEvents.flatMap(e => e.unmatched),
 
-    // Run accounting. Without these the corpus cannot see a runner-scoring
-    // regression at all: codes/zones/counts stay identical while the number of
-    // runs recorded changes underneath. That is the area that consumed two of
-    // this feature's human rulings and produced most of its defects, so it is
-    // exactly the area the corpus must be able to watch.
+    // Run accounting for OUTCOME events. Without these the corpus cannot see
+    // an outcome's runner-scoring regression at all: codes/zones/counts stay
+    // identical while the number of runs recorded changes underneath. That is
+    // the area that consumed two of this feature's human rulings and produced
+    // most of its defects.
+    //
+    // Deliberately scoped to outcomes, so note the hole: an ACTION event's
+    // play.runnersScored — which is exactly what rbiFix carries — is still
+    // invisible here. Widen this when rbiFix stops discarding its argument.
     runnersScored: outcomes.map(e => e.play.runnersScored),
     sacRuns: outcomes.map(e => e.play.sacRuns),
   }
