@@ -416,7 +416,7 @@ function BackupSection() {
   )
 }
 
-export default function AdminPage({ onBack }) {
+export default function AdminPage({ onBack, onOpenVoiceLab }) {
   const [unlocked, setUnlocked] = useState(false)
   const [roster, setRoster] = useState(getRoster)
 
@@ -492,6 +492,14 @@ export default function AdminPage({ onBack }) {
       <ChangePinForm />
 
       <BackupSection />
+
+      <button onClick={onOpenVoiceLab} className="card w-full text-left flex items-center gap-3 hover:bg-gray-50 transition-colors">
+        <span className="text-2xl">🎤</span>
+        <div>
+          <p className="font-bold">Voice Lab</p>
+          <p className="text-xs text-gray-500">Sandbox for testing play dictation · touches no game data</p>
+        </div>
+      </button>
     </div>
   )
 }

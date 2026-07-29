@@ -8,11 +8,12 @@ import SeasonStatsPage from './pages/SeasonStatsPage'
 import OnboardingPage from './pages/OnboardingPage'
 import CloudConnectPage from './pages/CloudConnectPage'
 import ViewerPage from './pages/ViewerPage'
+import VoiceLabPage from './pages/VoiceLabPage'
 import { saveGame, getActiveGame, clearActiveGame, getSchedule, saveSetupDraft, getSetupDraft, getAllSetupDrafts, getTeamConfig, setTeamConfig, getDivision } from './storage'
 import { pushKey, pullAllData, flushQueue, loadViewerData } from './sync'
 import { Settings, Plus, BarChart2, CalendarDays, ChevronRight } from 'lucide-react'
 
-const P = { HOME: 'home', ADMIN: 'admin', SETUP: 'setup', TRACKER: 'tracker', SCORESHEET: 'scoresheet', SUMMARY: 'summary', SEASON: 'season' }
+const P = { HOME: 'home', ADMIN: 'admin', SETUP: 'setup', TRACKER: 'tracker', SCORESHEET: 'scoresheet', SUMMARY: 'summary', SEASON: 'season', VOICELAB: 'voicelab' }
 
 function HomePage({ onNav, onFixtureClick }) {
   const activeGame = getActiveGame()
@@ -323,7 +324,7 @@ export default function App() {
         </div>
       )}
       {page === P.HOME       && <HomePage onNav={handleNav} onFixtureClick={handleFixtureSetup} />}
-      {page === P.ADMIN      && <AdminPage onBack={() => setPage(P.HOME)} />}
+      {page === P.ADMIN      && <AdminPage onBack={() => setPage(P.HOME)} onOpenVoiceLab={() => setPage(P.VOICELAB)} />}
       {page === P.SETUP      && <GameSetupPage draftKey={draftKey} onStart={handleGameStart} onBack={() => setPage(P.HOME)} />}
       {page === P.TRACKER    && currentSetup && (
         <TrackerPage setup={currentSetup} savedState={savedState} onEnd={handleGameEnd} onBack={() => setPage(P.HOME)} />
@@ -356,6 +357,7 @@ export default function App() {
           onViewGame={g => { setFinishedGame(g); setPage(P.SCORESHEET) }}
         />
       )}
+      {page === P.VOICELAB   && <VoiceLabPage onBack={() => setPage(P.ADMIN)} />}
 
       {showNav && (
         <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 flex justify-around z-40 no-print pb-safe">
