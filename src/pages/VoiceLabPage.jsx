@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { parseUtterance } from '../voice/parsePlay'
+import { reduceResult } from '../voice/reduceResult'
 import PlayPreviewCard from '../components/PlayPreviewCard'
 
 // Sandbox for developing and testing the voice grammar.
@@ -24,22 +25,9 @@ const CORPUS_BASE_CONTEXT = {
   batterType: 'BBH',
 }
 
-// Mirrors runEntry()'s reduction in src/tests/voice.corpus.test.js:49-63 —
-// this is what turns a raw parseUtterance() result into the `expected` shape
-// corpus fixture entries are actually written in. Kept in sync by hand; if
-// runEntry() changes its reduction, update this too.
-export function reduceToExpected(result) {
-  const okEvents = result.events.filter(e => e.ok)
-  const failedEvents = result.events.filter(e => !e.ok)
-  return {
-    codes: okEvents.filter(e => e.kind === 'outcome').map(e => e.play.code),
-    hitZones: okEvents.filter(e => e.kind === 'outcome').map(e => e.play.hitZone),
-    counts: okEvents.filter(e => e.kind === 'count').map(e => e.count),
-    actions: okEvents.filter(e => e.kind === 'action').map(e => e.action),
-    failures: failedEvents.map(e => e.reason),
-    unmatched: okEvents.flatMap(e => e.unmatched),
-  }
-}
+// The reduction lives in src/voice/reduceResult.js and is imported by both the
+// corpus suite and this page, so the entries emitted here cannot drift out of
+// the shape the fixture asserts. It used to be hand-copied in three places.
 
 // runEntry() spreads entry.context over its own BASE_CONTEXT, so a field
 // that already matches the default doesn't need to travel with the entry —
@@ -62,14 +50,24 @@ function contextOverrides(context) {
 // is what should get copied into the fixture.
 export function buildCorpusEntry(transcript, context, result) {
   const failed = result.events.some(e => !e.ok)
+  // A clause that parsed but left words behind is not a clean result either:
+  // low confidence means the grammar did not account for part of what was
+  // said, so the answer may be wrong in a way that still looks plausible.
+  // Defaulting those to 'verified' would pin a wrong answer as truth, which
+  // is the one outcome the corpus must never do quietly.
+  const shaky = result.events.some(e => e.ok && e.confidence === 'low')
+  const needsReview = failed || shaky
+
   return {
     utterance: transcript,
     context: contextOverrides(context),
-    status: failed ? 'gap' : 'verified',
-    expected: reduceToExpected(result),
+    status: needsReview ? 'gap' : 'verified',
+    expected: reduceResult(result),
     note: failed
       ? 'TODO: describe why the parser gets this wrong (or fix the gap and flip to verified)'
-      : '',
+      : shaky
+        ? 'TODO: parsed, but words went unmatched — confirm this is right before flipping to verified'
+        : '',
   }
 }
 

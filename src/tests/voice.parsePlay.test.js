@@ -401,3 +401,40 @@ describe('parsePlay — Tier 3 actions', () => {
     expect(r.confidence).toBe('high')
   })
 })
+
+// The hit location is the FIRST fielder named, not whichever zone phrase
+// happens to be longest. Every utterance here contains TWO zone words — the
+// case no single-zone test and no generated pair can reach, and the case a
+// scorer speaking fielding names hits constantly.
+describe('parsePlay — hit zone in multi-fielder utterances', () => {
+  const full = {
+    ...ctx,
+    battingOrder: ['Ann', 'Bev', 'Cal', 'Dee', 'Eve', 'Fay', 'Gia'],
+    playerPositions: { Ann: 'P', Bev: 'C', Cal: '1B', Dee: '2B', Eve: '3B', Fay: 'SS', Gia: 'LF' },
+  }
+
+  const cases = [
+    ['ground out short to first',          'SS'],
+    ['ground out shortstop to first base', 'SS'],
+    ['ground out third to first',          '3B'],
+    ['fly ball to left caught by second',  'LF'],
+    ['error short to first',               'SS'],
+  ]
+
+  for (const [utterance, zone] of cases) {
+    it(`locates "${utterance}" at ${zone}, the first fielder named`, () => {
+      expect(parsePlay(utterance, full).play.hitZone).toBe(zone)
+    })
+  }
+
+  it('still resolves a single-zone utterance unchanged', () => {
+    expect(parsePlay('single into right field', ctx).play.hitZone).toBe('RF')
+  })
+
+  it('hands out a copy of the centroid, never the shared table object', () => {
+    const a = parsePlay('single into right field', ctx).play.hitLocation
+    const b = parsePlay('single into right field', ctx).play.hitLocation
+    expect(a).toEqual(b)
+    expect(a).not.toBe(b)
+  })
+})

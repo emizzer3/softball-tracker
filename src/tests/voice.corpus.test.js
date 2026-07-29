@@ -28,6 +28,7 @@
 // added or removed without updating the count.
 import { describe, it, expect } from 'vitest'
 import corpus from './fixtures/voice-corpus.json'
+import { reduceResult } from '../voice/reduceResult'
 import { parseUtterance } from '../voice/parsePlay'
 
 const BASE_CONTEXT = {
@@ -48,18 +49,7 @@ const KNOWN_FAILING_COUNT = 2
 // fixture omits default to "nothing of that kind is expected" ([]).
 function runEntry(entry) {
   const context = { ...BASE_CONTEXT, ...(entry.context || {}) }
-  const result = parseUtterance(entry.utterance, context)
-  const okEvents = result.events.filter(e => e.ok)
-  const failedEvents = result.events.filter(e => !e.ok)
-
-  return {
-    codes: okEvents.filter(e => e.kind === 'outcome').map(e => e.play.code),
-    hitZones: okEvents.filter(e => e.kind === 'outcome').map(e => e.play.hitZone),
-    counts: okEvents.filter(e => e.kind === 'count').map(e => e.count),
-    actions: okEvents.filter(e => e.kind === 'action').map(e => e.action),
-    failures: failedEvents.map(e => e.reason),
-    unmatched: okEvents.flatMap(e => e.unmatched),
-  }
+  return reduceResult(parseUtterance(entry.utterance, context))
 }
 
 describe('voice corpus', () => {
@@ -110,6 +100,10 @@ describe('voice corpus', () => {
       expect(actual.actions).toEqual(entry.expected.actions ?? [])
       expect(actual.failures).toEqual(entry.expected.failures ?? [])
       expect(actual.unmatched).toEqual(entry.expected.unmatched ?? [])
+      // Run accounting. Without these the corpus watches codes/zones/counts
+      // stay identical while the number of runs recorded changes underneath.
+      expect(actual.runnersScored).toEqual(entry.expected.runnersScored ?? [])
+      expect(actual.sacRuns).toEqual(entry.expected.sacRuns ?? [])
     })
   }
 })

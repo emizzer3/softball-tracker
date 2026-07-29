@@ -87,6 +87,11 @@ function readChain(text, context) {
 
 // Consume the first matching phrase from `text`, returning the key and the
 // remaining text with that phrase removed. Returns null when nothing matches.
+//
+// Matching is longest-phrase-first (see phraseIndex), NOT leftmost — "ball
+// four" must beat "ball" wherever each sits in the clause. That is right for
+// every index where at most one phrase can appear, but wrong when a clause
+// legitimately contains two: see consumeLeftmost.
 function consume(text, index) {
   for (const [phrase, key] of index) {
     const re = new RegExp(`\\b${phrase}\\b`)
@@ -95,6 +100,29 @@ function consume(text, index) {
     }
   }
   return null
+}
+
+// Like consume, but picks the phrase appearing EARLIEST in the text, breaking
+// ties by longest. Needed for zones, the one index where a single clause
+// routinely names two: in "ground out short to first" the ball went to SHORT
+// and first is only where the throw ended. Plain consume() would return
+// whichever phrase is longer in the table, ignoring word order, and record the
+// hit at the wrong place on the field.
+function consumeLeftmost(text, index) {
+  let best = null
+  for (const [phrase, key] of index) {
+    const re = new RegExp(`\\b${phrase}\\b`)
+    const m = re.exec(text)
+    if (!m) continue
+    if (!best || m.index < best.at || (m.index === best.at && phrase.length > best.phrase.length)) {
+      best = { key, phrase, at: m.index, re }
+    }
+  }
+  if (!best) return null
+  return {
+    key: best.key,
+    rest: text.replace(best.re, ' ').replace(/\s+/g, ' ').trim(),
+  }
 }
 
 // Words that carry no meaning for the grammar and should not count as unmatched.
@@ -263,10 +291,14 @@ export function parsePlay(transcript, context) {
     // single-fielder logic below has already eaten one of its tokens.
     const preChainRest = rest
 
-    const zoneHit = consume(rest, ZONE_INDEX)
+    // Leftmost, not longest: the hit location is the FIRST fielder named.
+    const zoneHit = consumeLeftmost(rest, ZONE_INDEX)
     if (zoneHit) {
       play.hitZone = zoneHit.key
-      play.hitLocation = ZONE_CENTROIDS[zoneHit.key] ?? null
+      // Copy, never the shared ZONE_CENTROIDS object — every parse of a zone
+      // would otherwise hand out the same instance, so one in-place write
+      // corrupts the table for every later parse in the process.
+      play.hitLocation = ZONE_CENTROIDS[zoneHit.key] ? { ...ZONE_CENTROIDS[zoneHit.key] } : null
       rest = zoneHit.rest
 
       if (wantsFielder && !isTheirs) {
@@ -312,8 +344,15 @@ export function parsePlay(transcript, context) {
     if (!isTheirs && chain.length >= 2) {
       // A chain is still fielder credit, same as the zone/bare-name paths
       // above: hits/walks/strikeouts must not receive assist/putout from it.
-      // The phrase is still consumed from `rest` below regardless, so a
-      // non-credit chain doesn't leak its tokens into `unmatched`.
+      //
+      // KNOWN GAP, do not trust a comment here claiming otherwise: the strip
+      // below matches the RESOLVED NAME, which never equals the spoken word in
+      // a word-form chain. So "walk short to first" correctly assigns no
+      // credit but still leaves "short" in `unmatched` at low confidence.
+      // Digit chains strip cleanly; word chains do not. The action tier
+      // (readChain's caller above) already solves this by filtering on the
+      // original token instead — unify on THAT technique, not this one, when
+      // the credit paths are consolidated.
       if (wantsFielder) {
         play.assist = chain[0]
         play.putout = chain[1]
