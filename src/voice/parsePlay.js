@@ -7,6 +7,7 @@ import {
   ZONE_SYNONYMS, ZONE_CENTROIDS, POSITION_NUMBERS, MODIFIER_SYNONYMS,
   ACTION_SYNONYMS,
 } from './vocabulary'
+import { splitClauses } from './splitClauses'
 
 // Codes where a fielder is part of the play. `play.putout` means "fielder
 // involved", not strictly "recorded the out" — E is here because an error
@@ -365,4 +366,50 @@ export function parsePlay(transcript, context) {
     unmatched,
     transcript,
   }
+}
+
+// Compose splitClauses + a resolver (parsePlay by default) into an ordered
+// event list for a possibly-compound utterance. This is segmentation, not
+// comprehension: the utterance is cut into fragments and each fragment is
+// handed to the existing grammar unmodified. There is no NLU layer here and
+// there must not be one.
+//
+// `resolver` is the swappable-parser seam: a future phase can substitute a
+// model-backed resolver here without rewriting this composition layer. It
+// defaults to parsePlay and needs no other implementation now.
+//
+// A clause that fails to parse is retained as a failed event rather than
+// discarding the whole utterance — the caller sees exactly which fragment
+// failed (and why, via `reason`) alongside the fragments that succeeded.
+//
+// Merge rule: when an outcome event directly follows another successful
+// outcome event, the later `code` wins and the earlier event's hitZone /
+// hitLocation carry forward (only filling in where the later event left them
+// null). This reaches back exactly one event — a count, action, or failed
+// clause in between breaks the chain, so refinement never skips over
+// intervening events to reach an earlier outcome.
+export function parseUtterance(transcript, context, resolver = parsePlay) {
+  const clauses = splitClauses(transcript)
+  const events = []
+
+  for (const clause of clauses) {
+    const result = resolver(clause, context)
+    const prev = events[events.length - 1]
+
+    if (result.ok && result.kind === 'outcome' && prev?.ok && prev.kind === 'outcome') {
+      events[events.length - 1] = {
+        ...result,
+        play: {
+          ...result.play,
+          hitZone: result.play.hitZone ?? prev.play.hitZone,
+          hitLocation: result.play.hitLocation ?? prev.play.hitLocation,
+        },
+      }
+      continue
+    }
+
+    events.push(result)
+  }
+
+  return { ok: events.some(e => e.ok), events, transcript }
 }
