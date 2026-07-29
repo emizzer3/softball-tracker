@@ -69,13 +69,39 @@ describe('PlayPreviewCard', () => {
     const result = parseUtterance('error by the shortstop', ctx)
     render(<PlayPreviewCard result={result} onConfirm={() => {}} onReject={() => {}} />)
     expect(screen.queryByText(/out recorded/i)).not.toBeInTheDocument()
+    // Positive assertion: the neutral "error:" label is actually shown, not
+    // just the absence of the wrong wording.
+    expect(screen.getByTestId('preview-event')).toHaveTextContent(/error: Sarah/)
   })
 
   it('renders a Tier 3 action event without crashing or leaving the code blank', () => {
     const result = parseUtterance('stolen base', ctx)
     render(<PlayPreviewCard result={result} onConfirm={() => {}} onReject={() => {}} />)
     expect(screen.getAllByTestId('preview-event')).toHaveLength(1)
-    // The action label itself must render (not a blank/null outcome code).
-    expect(screen.getByTestId('preview-event')).not.toHaveTextContent(/^\s*$/)
+    // The actual action label must render, not just any non-empty string.
+    expect(screen.getByTestId('preview-event')).toHaveTextContent('Stolen Base')
+  })
+
+  it('renders all four fielder credits on a 6-4-3 double play chain', () => {
+    const result = parseUtterance('fielders choice turned two 6 4 3', ctx)
+    render(<PlayPreviewCard result={result} onConfirm={() => {}} onReject={() => {}} />)
+    const row = screen.getByTestId('preview-event')
+    // assist=Sarah (SS), putout=Beth (2B), assist2=Beth (2B), putout2=Kim (1B)
+    expect(row).toHaveTextContent('Sarah')
+    expect(row).toHaveTextContent('Beth')
+    expect(row).toHaveTextContent('Kim')
+    expect(row).toHaveTextContent('DP')
+  })
+
+  it('does not label an error play\'s assist as an out either', () => {
+    const result = parseUtterance('error 6 4', ctx)
+    render(<PlayPreviewCard result={result} onConfirm={() => {}} onReject={() => {}} />)
+    const row = screen.getByTestId('preview-event')
+    // assist=Sarah (SS), putout=Beth (2B) on an E code — neither carries the
+    // out-implying "A"/"PO" tags; assist gets a neutral "assist:" label and
+    // putout gets the neutral "error:" label.
+    expect(row).not.toHaveTextContent(/\bA Sarah\b/)
+    expect(row).toHaveTextContent(/assist: Sarah/)
+    expect(row).toHaveTextContent(/error: Beth/)
   })
 })

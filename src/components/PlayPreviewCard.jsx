@@ -66,13 +66,24 @@ function EventRow({ e }) {
           {play.hitZone}
         </span>
       )}
-      {/* play.putout is "fielder involved", not "recorded the out" — an error
-          (isError) still names a fielder even though the batter is safe, so
-          it gets a neutral label instead of the out-implying "PO" tag. */}
+      {/* play.putout/putout2 mean "fielder involved", not "recorded the out" —
+          an error (isError) still names a fielder even though the batter is
+          safe, so it gets a neutral label instead of the out-implying "PO"
+          tag. Same reasoning applies to assist/assist2: a chain can name an
+          assist on an error play too, and "A" would just as wrongly imply an
+          out was recorded there. */}
       {play.putout && (
         <span className="text-xs text-gray-600">{isError ? `error: ${play.putout}` : `PO ${play.putout}`}</span>
       )}
-      {play.assist && <span className="text-xs text-gray-600">A {play.assist}</span>}
+      {play.assist && (
+        <span className="text-xs text-gray-600">{isError ? `assist: ${play.assist}` : `A ${play.assist}`}</span>
+      )}
+      {play.putout2 && (
+        <span className="text-xs text-gray-600">{isError ? `error: ${play.putout2}` : `PO ${play.putout2}`}</span>
+      )}
+      {play.assist2 && (
+        <span className="text-xs text-gray-600">{isError ? `assist: ${play.assist2}` : `A ${play.assist2}`}</span>
+      )}
       {play.doublePlay && <span className="text-xs font-bold text-red-600">DP</span>}
       {play.triplePlay && <span className="text-xs font-bold text-red-600">TP</span>}
       {play.code === 'SAC' && play.sacRuns > 0 && (
