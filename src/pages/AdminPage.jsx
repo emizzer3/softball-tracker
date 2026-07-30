@@ -306,44 +306,60 @@ function TeamIdSection() {
   const shortId = config?.shortId
   const [copied, setCopied] = useState(false)
   const [linkCopied, setLinkCopied] = useState(false)
+  const [inviteCopied, setInviteCopied] = useState(false)
 
   if (!shortId || config?.teamId === 'local') return null
 
-  function handleCopy() {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(shortId).then(() => {
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
-      }).catch(() => {})
-    }
+  function copyText(text, setFlag) {
+    if (!navigator.clipboard) return
+    navigator.clipboard.writeText(text).then(() => {
+      setFlag(true)
+      setTimeout(() => setFlag(false), 1500)
+    }).catch(() => {})
+  }
+
+  // The invite link carries the Team ID only — never the PIN, so a forwarded
+  // message can't hand someone write access on its own.
+  function linkFor(param) {
+    return `${window.location.origin}${window.location.pathname}?${param}=${shortId}`
   }
 
   return (
     <div className="card mb-4">
       <h3 className="font-semibold mb-2 text-sm text-gray-600">☁️ Your Team ID</h3>
-      <p className="text-xs text-gray-500 mb-3">
-        Share this ID with anyone who needs to load your team data on a new device.
-      </p>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 mb-4">
         <span className="font-mono text-xl font-bold tracking-widest text-blue-700">{shortId}</span>
-        <button onClick={handleCopy} className="btn btn-ghost btn-sm">
+        <button onClick={() => copyText(shortId, setCopied)} className="btn btn-ghost btn-sm">
           {copied ? '✓ Copied' : 'Copy'}
         </button>
       </div>
-      <button
-        onClick={() => {
-          const url = `${window.location.origin}${window.location.pathname}?view=${shortId}`
-          if (navigator.clipboard) {
-            navigator.clipboard.writeText(url).then(() => {
-              setLinkCopied(true)
-              setTimeout(() => setLinkCopied(false), 1500)
-            }).catch(() => {})
-          }
-        }}
-        className="btn btn-ghost btn-sm text-xs mt-1"
-      >
-        {linkCopied ? '✅ Copied!' : '🔗 Copy viewer link'}
-      </button>
+
+      <div className="border-t border-gray-100 pt-3 space-y-3">
+        <div>
+          <button
+            onClick={() => copyText(linkFor('view'), setLinkCopied)}
+            className="btn btn-ghost btn-sm text-xs"
+          >
+            {linkCopied ? '✅ Copied!' : '🔗 Copy viewer link'}
+          </button>
+          <p className="text-xs text-gray-500 mt-1">
+            Read-only. For players and parents — no PIN needed.
+          </p>
+        </div>
+
+        <div>
+          <button
+            onClick={() => copyText(linkFor('join'), setInviteCopied)}
+            className="btn btn-ghost btn-sm text-xs"
+          >
+            {inviteCopied ? '✅ Copied!' : '🔗 Copy invite link'}
+          </button>
+          <p className="text-xs text-gray-500 mt-1">
+            For a new scorer who'll enter game data. Send them the PIN separately —
+            it's deliberately not in the link.
+          </p>
+        </div>
+      </div>
     </div>
   )
 }

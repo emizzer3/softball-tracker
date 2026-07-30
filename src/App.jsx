@@ -188,6 +188,13 @@ export default function App() {
   const [viewerError, setViewerError] = useState(null)
   const [viewerLoading, setViewerLoading] = useState(!!viewerShortId)
 
+  // ── Join via invite link (?join=SHORT_ID) ──────────────────
+  // Sends a new scorer straight into CloudConnectPage's join mode, skipping
+  // onboarding — they have no team of their own to name.
+  const [joinShortId] = useState(() => new URLSearchParams(window.location.search).get('join'))
+  const [joinConfirmed, setJoinConfirmed] = useState(false)
+  const [joinDismissed, setJoinDismissed] = useState(false)
+
   useEffect(() => {
     if (!viewerShortId) return
     loadViewerData(viewerShortId)
@@ -217,6 +224,68 @@ export default function App() {
           loadViewerData(viewerShortId)
             .then(d => { setViewerData(d); setViewerLoading(false) })
             .catch(e => { setViewerError(e.message); setViewerLoading(false) })
+        }}
+      />
+    )
+  }
+
+  // Once the join gate is resolved (successfully or not), drop ?join= from the
+  // URL. joinDismissed/joinConfirmed are in-memory only, so leaving the param
+  // in place would re-enter this whole gate on every reload — including mid-game,
+  // which would show onboarding instead of resuming (see the invariant above
+  // initAndMigrate's caller, `App`).
+  function clearJoinParam() {
+    window.history.replaceState({}, '', window.location.pathname)
+  }
+
+  // A join link is destructive: loadTeamByShortId → pullAllData overwrites every
+  // synced localStorage key. Never wipe a device silently, never mid-game.
+  if (joinShortId && !joinDismissed) {
+    if (getActiveGame()) return (
+      <div className="max-w-lg mx-auto p-8 text-center mt-16">
+        <p className="text-4xl mb-4">🎮</p>
+        <p className="font-semibold text-lg mb-1">Game in progress</p>
+        <p className="text-sm text-gray-500 mb-6">
+          Joining a team replaces the data on this device. Finish and save the
+          current game first, then open the invite link again.
+        </p>
+        <button onClick={() => { clearJoinParam(); setJoinDismissed(true) }} className="btn btn-primary btn-md">
+          Back to the game
+        </button>
+      </div>
+    )
+
+    // Guard on the data, not just the id: initAndMigrate creates sft_team with
+    // no teamId for legacy installs that already have a roster, and pullAllData
+    // would silently overwrite that data without this check.
+    if ((getTeamConfig()?.teamId || localStorage.getItem('sft_roster') || localStorage.getItem('sft_games')) && !joinConfirmed) return (
+      <div className="min-h-screen flex items-center justify-center p-4 bg-gray-50">
+        <div className="card w-full max-w-sm text-center">
+          <p className="text-4xl mb-3">⚠️</p>
+          <h2 className="text-xl font-bold mb-1">Join a different team?</h2>
+          <p className="text-sm text-gray-500 mb-5">
+            This device already holds <strong>{getTeamConfig()?.name}</strong>. Joining{' '}
+            <span className="font-mono font-bold">{joinShortId}</span> will replace all
+            data on this device with that team's.
+          </p>
+          <button onClick={() => setJoinConfirmed(true)} className="btn btn-primary btn-md w-full mb-2">
+            Join {joinShortId}
+          </button>
+          <button onClick={() => { clearJoinParam(); setJoinDismissed(true) }} className="btn btn-ghost btn-sm w-full">
+            Cancel
+          </button>
+        </div>
+      </div>
+    )
+
+    return (
+      <CloudConnectPage
+        joinShortId={joinShortId}
+        onComplete={() => {
+          clearJoinParam()
+          setJoinDismissed(true)
+          setOnboarded(true)
+          setCloudConnected(true)
         }}
       />
     )
