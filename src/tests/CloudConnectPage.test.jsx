@@ -11,7 +11,7 @@ vi.mock('../sync', () => ({
 }))
 
 import CloudConnectPage from '../pages/CloudConnectPage'
-import { getTeamConfig, setTeamConfig } from '../storage'
+import { getTeamConfig, setTeamConfig, getPin } from '../storage'
 import { createTeam, pushAllLocalData, loadTeamByShortId, lookupTeamByShortId } from '../sync'
 
 beforeEach(() => {
@@ -189,5 +189,64 @@ describe('CloudConnectPage arriving via invite link', () => {
     render(<CloudConnectPage onComplete={vi.fn()} joinShortId="REN-4821" />)
 
     expect(screen.getByLabelText(/team id/i)).toHaveValue('REN-4821')
+  })
+})
+
+// Renders in join-link mode and waits for the lookup to reveal the PIN field
+async function renderJoinedByLink() {
+  render(<CloudConnectPage onComplete={vi.fn()} joinShortId="REN-4821" />)
+  await waitFor(() => expect(screen.getByLabelText(/^pin$/i)).toBeInTheDocument())
+}
+
+describe('CloudConnectPage join writes', () => {
+  it('takes the team name and division from the cloud, not from local config', async () => {
+    loadTeamByShortId.mockResolvedValue({ teamId: 'uuid-5', shortId: 'REN-4821', name: 'The Renegades', division: 'Bristol Division 2' })
+    lookupTeamByShortId.mockResolvedValue({ teamId: 'uuid-5', shortId: 'REN-4821', name: 'The Renegades', division: 'Bristol Division 2' })
+
+    await renderJoinedByLink()
+    await userEvent.type(screen.getByLabelText(/^pin$/i), '1234')
+    await userEvent.click(screen.getByRole('button', { name: /join team/i }))
+
+    await waitFor(() => expect(getTeamConfig().teamId).toBe('uuid-5'))
+    // 'Test FC' / 'Bristol Div 2' is what beforeEach put in local config
+    expect(getTeamConfig().name).toBe('The Renegades')
+    expect(getTeamConfig().division).toBe('Bristol Division 2')
+  })
+
+  it('marks setup complete so a link arrival never falls back to onboarding', async () => {
+    localStorage.clear()
+    loadTeamByShortId.mockResolvedValue({ teamId: 'uuid-5', shortId: 'REN-4821', name: 'The Renegades', division: 'Bristol Division 2' })
+    lookupTeamByShortId.mockResolvedValue({ teamId: 'uuid-5', shortId: 'REN-4821', name: 'The Renegades', division: 'Bristol Division 2' })
+
+    await renderJoinedByLink()
+    await userEvent.type(screen.getByLabelText(/^pin$/i), '1234')
+    await userEvent.click(screen.getByRole('button', { name: /join team/i }))
+
+    await waitFor(() => expect(getTeamConfig().setupComplete).toBe(true))
+  })
+
+  it('stores the verified PIN locally instead of leaving the 1234 default', async () => {
+    loadTeamByShortId.mockResolvedValue({ teamId: 'uuid-5', shortId: 'REN-4821', name: 'The Renegades', division: 'Bristol Division 2' })
+    lookupTeamByShortId.mockResolvedValue({ teamId: 'uuid-5', shortId: 'REN-4821', name: 'The Renegades', division: 'Bristol Division 2' })
+
+    expect(getPin()).toBe('1234') // storage.js default
+
+    await renderJoinedByLink()
+    await userEvent.type(screen.getByLabelText(/^pin$/i), '8675')
+    await userEvent.click(screen.getByRole('button', { name: /join team/i }))
+
+    await waitFor(() => expect(getPin()).toBe('8675'))
+  })
+
+  it('does not store the PIN when the join fails', async () => {
+    lookupTeamByShortId.mockResolvedValue({ teamId: 'uuid-5', shortId: 'REN-4821', name: 'The Renegades', division: 'Bristol Division 2' })
+    loadTeamByShortId.mockRejectedValue(new Error('Wrong PIN.'))
+
+    await renderJoinedByLink()
+    await userEvent.type(screen.getByLabelText(/^pin$/i), '9999')
+    await userEvent.click(screen.getByRole('button', { name: /join team/i }))
+
+    await waitFor(() => expect(screen.getByText(/wrong pin/i)).toBeInTheDocument())
+    expect(getPin()).toBe('1234')
   })
 })

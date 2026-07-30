@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { getTeamConfig, setTeamConfig } from '../storage'
+import { getTeamConfig, setTeamConfig, setPin as setLocalPin } from '../storage'
 import { createTeam, pushAllLocalData, loadTeamByShortId, lookupTeamByShortId } from '../sync'
 
 // joinShortId — set when the user arrived via an invite link (?join=SHORT_ID).
@@ -81,7 +81,23 @@ export default function CloudConnectPage({ onComplete, joinShortId = null }) {
     setLoadingJoin(true)
     try {
       const result = await loadTeamByShortId(shortId.trim().toUpperCase(), joinPin)
-      setTeamConfig({ ...(config || {}), teamId: result.teamId, shortId: result.shortId })
+      // Name and division come from the cloud team. On the invite-link path
+      // onboarding is skipped, so there is no locally-typed name to preserve —
+      // and a scorer who typed one during onboarding shouldn't override the
+      // real team's. setupComplete keeps App from bouncing them to onboarding.
+      setTeamConfig({
+        ...(config || {}),
+        name: result.name,
+        division: result.division,
+        teamId: result.teamId,
+        shortId: result.shortId,
+        setupComplete: true,
+      })
+      // The PIN was just verified against teams.pin_hash, so it's safe to keep
+      // locally — and necessary: getPin() otherwise falls back to '1234', which
+      // would lock the scorer out of the real PIN and in on a guessable one.
+      // sft_pin is deliberately excluded from SYNC_KEYS, so this stays local.
+      setLocalPin(joinPin)
       onComplete()
     } catch (err) {
       setJoinError(err.message)
