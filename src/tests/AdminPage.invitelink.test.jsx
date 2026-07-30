@@ -43,7 +43,7 @@ describe('AdminPage invite link', () => {
     const url = writeText.mock.calls[0][0]
     expect(url).toContain('?join=REN-1234')
     expect(url).not.toMatch(/pin/i)
-    expect(url).not.toContain('1234&')
+    expect(url.split('?')[1]).toBe('join=REN-1234')
   })
 
   it('still copies a ?view= URL for the viewer link', async () => {

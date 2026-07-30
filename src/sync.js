@@ -160,6 +160,7 @@ export async function loadTeamByShortId(shortId, pin) {
 // mistyped or dead invite link fails immediately instead of after a pointless
 // PIN attempt. Never selects pin_hash and never writes to localStorage.
 export async function lookupTeamByShortId(shortId) {
+  if (!navigator.onLine) throw new Error('You need to be online to join a team.')
   const client = getSupabase()
   if (!client) throw new Error('You need to be online to join a team.')
   const { data: team, error } = await client
@@ -167,6 +168,9 @@ export async function lookupTeamByShortId(shortId) {
     .select('id, name, division, short_id')
     .eq('short_id', shortId.trim().toUpperCase())
     .single()
+  // A real "no such row" response carries an error code; a network/transport
+  // failure surfaces as an error with none, and must not be reported as a dead link.
+  if (error && !error.code) throw new Error('You need to be online to join a team.')
   if (error || !team) throw new Error('Team not found — check the link.')
   return { teamId: team.id, shortId: team.short_id, name: team.name, division: team.division }
 }

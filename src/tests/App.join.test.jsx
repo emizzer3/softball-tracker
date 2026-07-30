@@ -16,10 +16,18 @@ vi.mock('../sync', () => ({
 }))
 
 import App from '../App'
-import { setTeamConfig } from '../storage'
+import { setTeamConfig, getTeamConfig } from '../storage'
 
 function withJoinUrl(shortId) {
   vi.stubGlobal('location', { ...window.location, search: `?join=${shortId}` })
+}
+
+// Real (non-stubbed) navigation — needed for tests that assert on
+// window.location.search after App calls history.replaceState, since a
+// vi.stubGlobal('location', {...}) stub is a plain object that replaceState
+// does not write through to.
+function withRealJoinUrl(shortId) {
+  window.history.pushState({}, '', `/?join=${shortId}`)
 }
 
 beforeEach(() => {
@@ -29,6 +37,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  window.history.replaceState({}, '', '/')
 })
 
 describe('App join link', () => {
@@ -84,6 +93,55 @@ describe('App join link', () => {
     expect(screen.getByText(/game in progress/i)).toBeInTheDocument()
     expect(screen.queryByLabelText(/team id/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /join REN-4821/i })).not.toBeInTheDocument()
+  })
+
+  it('strips ?join= from the URL after a successful join, so a reload cannot re-enter the gate', async () => {
+    const { loadTeamByShortId } = await import('../sync')
+    loadTeamByShortId.mockResolvedValue({
+      teamId: 'uuid-9', shortId: 'REN-4821', name: 'The Renegades', division: 'Bristol Division 2',
+    })
+    withRealJoinUrl('REN-4821')
+
+    render(<App />)
+    await waitFor(() => expect(screen.getByLabelText(/^pin$/i)).toBeInTheDocument())
+    await userEvent.type(screen.getByLabelText(/^pin$/i), '1234')
+    await userEvent.click(screen.getByRole('button', { name: /join team/i }))
+
+    await waitFor(() => expect(window.location.search).not.toContain('join='))
+  })
+
+  it('strips ?join= when the user cancels out of the replace-data confirmation', async () => {
+    withRealJoinUrl('REN-4821')
+    setTeamConfig({ name: 'Other FC', division: 'Div 3', setupComplete: true, teamId: 'existing-uuid', shortId: 'OTH-1111' })
+
+    render(<App />)
+    await userEvent.click(screen.getByRole('button', { name: /cancel/i }))
+
+    await waitFor(() => expect(window.location.search).not.toContain('join='))
+  })
+
+  it('strips ?join= when dismissing the game-in-progress block', async () => {
+    withRealJoinUrl('REN-4821')
+    localStorage.setItem('sft_active_game', JSON.stringify({ setup: { home: 'Us', away: 'Them' } }))
+
+    render(<App />)
+    await userEvent.click(screen.getByRole('button', { name: /back to the game/i }))
+
+    await waitFor(() => expect(window.location.search).not.toContain('join='))
+  })
+
+  it('shows the replace-data confirmation for a legacy install with a roster but no teamId', async () => {
+    withJoinUrl('REN-4821')
+    // A pre-team-config install: initAndMigrate creates sft_team from this
+    // roster, but WITHOUT a teamId — that's the legacy shape finding #4 covers.
+    localStorage.setItem('sft_roster', JSON.stringify([{ id: 'p1', name: 'Player One' }]))
+
+    render(<App />)
+
+    // Sanity-check the fixture actually reproduces the legacy shape (no teamId).
+    expect(getTeamConfig()?.teamId).toBeFalsy()
+    expect(screen.getByText(/replace/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/team id/i)).not.toBeInTheDocument()
   })
 
   it('lets a viewer link win when both params are present', async () => {

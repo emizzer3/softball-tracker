@@ -9,7 +9,10 @@ export default function CloudConnectPage({ onComplete, joinShortId = null }) {
   // May be null: the invite-link path skips onboarding, so there is no local
   // team config yet. Only create mode needs it.
   const config = getTeamConfig()
-  const fromLink = !!joinShortId
+  // Lets a failed invite link be dismissed: once dismissed, fromLink goes
+  // false, which also makes the Team ID field editable again (see below).
+  const [linkDismissed, setLinkDismissed] = useState(false)
+  const fromLink = !!joinShortId && !linkDismissed
 
   const [mode, setMode] = useState(fromLink ? 'join' : 'chooser')
 
@@ -191,6 +194,28 @@ export default function CloudConnectPage({ onComplete, joinShortId = null }) {
             )}
 
             {joinError && <p className="text-red-600 text-sm">{joinError}</p>}
+
+            {/* A failed lookup on the invite-link path must never be a dead
+                end: the Team ID is readOnly and there's no chooser to bail to
+                from here, so give an explicit way out. */}
+            {fromLink && joinError && (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => runLookup(shortId)}
+                  className="btn btn-primary btn-md w-full"
+                >
+                  Try again
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setLinkDismissed(true); setMode('chooser') }}
+                  className="btn btn-ghost btn-sm w-full"
+                >
+                  Set up manually
+                </button>
+              </div>
+            )}
 
             {foundTeam && (
               <button

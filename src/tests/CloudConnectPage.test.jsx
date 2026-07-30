@@ -192,6 +192,55 @@ describe('CloudConnectPage arriving via invite link', () => {
   })
 })
 
+describe('CloudConnectPage failed lookup on the invite-link path', () => {
+  it('never strands the user with zero enabled controls when the lookup fails', async () => {
+    lookupTeamByShortId.mockRejectedValue(new Error('Team not found — check the link.'))
+
+    render(<CloudConnectPage onComplete={vi.fn()} joinShortId="REN-4821" />)
+
+    await waitFor(() => expect(screen.getByText(/team not found/i)).toBeInTheDocument())
+    const enabledButtons = screen.getAllByRole('button').filter(btn => !btn.disabled)
+    expect(enabledButtons.length).toBeGreaterThan(0)
+  })
+
+  it('"Set up manually" returns to the chooser', async () => {
+    lookupTeamByShortId.mockRejectedValue(new Error('Team not found — check the link.'))
+
+    render(<CloudConnectPage onComplete={vi.fn()} joinShortId="REN-4821" />)
+
+    await waitFor(() => expect(screen.getByText(/team not found/i)).toBeInTheDocument())
+    await userEvent.click(screen.getByRole('button', { name: /set up manually/i }))
+
+    expect(screen.getByText(/set up cloud sync/i)).toBeInTheDocument()
+  })
+
+  it('makes the Team ID field editable again after dismissing the link', async () => {
+    lookupTeamByShortId.mockRejectedValue(new Error('Team not found — check the link.'))
+
+    render(<CloudConnectPage onComplete={vi.fn()} joinShortId="REN-4821" />)
+
+    await waitFor(() => expect(screen.getByText(/team not found/i)).toBeInTheDocument())
+    await userEvent.click(screen.getByRole('button', { name: /set up manually/i }))
+    await userEvent.click(screen.getByRole('button', { name: /join an existing team/i }))
+
+    expect(screen.getByLabelText(/team id/i)).not.toHaveAttribute('readonly')
+  })
+
+  it('"Try again" re-runs the lookup and shows the team once it succeeds', async () => {
+    lookupTeamByShortId.mockRejectedValueOnce(new Error('Team not found — check the link.'))
+
+    render(<CloudConnectPage onComplete={vi.fn()} joinShortId="REN-4821" />)
+
+    await waitFor(() => expect(screen.getByText(/team not found/i)).toBeInTheDocument())
+
+    lookupTeamByShortId.mockResolvedValueOnce({ teamId: 'uuid-9', shortId: 'REN-4821', name: 'The Renegades', division: 'Bristol Division 2' })
+    await userEvent.click(screen.getByRole('button', { name: /try again/i }))
+
+    await waitFor(() => expect(screen.getByText(/the renegades/i)).toBeInTheDocument())
+    expect(lookupTeamByShortId).toHaveBeenCalledTimes(2)
+  })
+})
+
 // Renders in join-link mode and waits for the lookup to reveal the PIN field
 async function renderJoinedByLink() {
   render(<CloudConnectPage onComplete={vi.fn()} joinShortId="REN-4821" />)

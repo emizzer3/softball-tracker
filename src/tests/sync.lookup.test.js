@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 // Provide stub env vars before importing sync.js
 vi.stubEnv('VITE_SUPABASE_URL', 'https://test.supabase.co')
@@ -29,6 +29,10 @@ const TEAM_ROW = {
 beforeEach(() => {
   _setClientForTesting(mockClient)
   vi.clearAllMocks()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe('lookupTeamByShortId', () => {
@@ -71,7 +75,9 @@ describe('lookupTeamByShortId', () => {
   })
 
   it('throws "Team not found" when no row matches', async () => {
-    mockSingle.mockResolvedValue({ data: null, error: { message: 'no rows returned' } })
+    // A real "no such row" response from postgrest carries an error code
+    // (e.g. PGRST116) — that's what distinguishes it from a network failure.
+    mockSingle.mockResolvedValue({ data: null, error: { code: 'PGRST116', message: 'no rows returned' } })
 
     await expect(lookupTeamByShortId('XXX-0000')).rejects.toThrow('Team not found — check the link.')
   })
@@ -80,5 +86,25 @@ describe('lookupTeamByShortId', () => {
     _setClientForTesting(null)
 
     await expect(lookupTeamByShortId('REN-4821')).rejects.toThrow('You need to be online to join a team.')
+  })
+
+  it('throws an online error when navigator.onLine is false, without querying', async () => {
+    vi.stubGlobal('navigator', { onLine: false })
+    mockSingle.mockResolvedValue({ data: TEAM_ROW, error: null })
+
+    await expect(lookupTeamByShortId('REN-4821')).rejects.toThrow('You need to be online to join a team.')
+    expect(mockFrom).not.toHaveBeenCalled()
+  })
+
+  it('throws an online error when the query fails with no error code (transport failure)', async () => {
+    mockSingle.mockResolvedValue({ data: null, error: { message: 'TypeError: Failed to fetch' } })
+
+    await expect(lookupTeamByShortId('REN-4821')).rejects.toThrow('You need to be online to join a team.')
+  })
+
+  it('still reports "Team not found" when the error carries a code', async () => {
+    mockSingle.mockResolvedValue({ data: null, error: { code: 'PGRST116', message: 'no rows returned' } })
+
+    await expect(lookupTeamByShortId('REN-4821')).rejects.toThrow('Team not found — check the link.')
   })
 })
