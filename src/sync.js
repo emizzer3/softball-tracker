@@ -155,6 +155,22 @@ export async function loadTeamByShortId(shortId, pin) {
   return { teamId: team.id, shortId: team.short_id, name: team.name, division: team.division }
 }
 
+// ── Look up a team by Short ID, no PIN ────────────────────────
+// Lets the join screen confirm the team's name before asking for a PIN, so a
+// mistyped or dead invite link fails immediately instead of after a pointless
+// PIN attempt. Never selects pin_hash and never writes to localStorage.
+export async function lookupTeamByShortId(shortId) {
+  const client = getSupabase()
+  if (!client) throw new Error('You need to be online to join a team.')
+  const { data: team, error } = await client
+    .from('teams')
+    .select('id, name, division, short_id')
+    .eq('short_id', shortId.trim().toUpperCase())
+    .single()
+  if (error || !team) throw new Error('Team not found — check the link.')
+  return { teamId: team.id, shortId: team.short_id, name: team.name, division: team.division }
+}
+
 // ── Create a new team in Supabase ─────────────────────────────
 export async function createTeam({ name, division, pin }) {
   const client = getSupabase()
