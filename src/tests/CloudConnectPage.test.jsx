@@ -239,6 +239,26 @@ describe('CloudConnectPage failed lookup on the invite-link path', () => {
     await waitFor(() => expect(screen.getByText(/the renegades/i)).toBeInTheDocument())
     expect(lookupTeamByShortId).toHaveBeenCalledTimes(2)
   })
+
+  // The escape hatch is for a failed *lookup*. Once the team is resolved, a wrong
+  // PIN is the error on screen, and offering to retry the lookup or bail to manual
+  // setup would both be the wrong advice — "Set up manually" would throw away a
+  // team we already found.
+  it('does not offer the escape hatch when the team resolved and only the PIN was wrong', async () => {
+    lookupTeamByShortId.mockResolvedValue({ teamId: 'uuid-9', shortId: 'REN-4821', name: 'The Renegades', division: 'Bristol Division 2' })
+    loadTeamByShortId.mockRejectedValue(new Error('Wrong PIN.'))
+
+    render(<CloudConnectPage onComplete={vi.fn()} joinShortId="REN-4821" />)
+    await waitFor(() => expect(screen.getByLabelText(/^pin$/i)).toBeInTheDocument())
+
+    await userEvent.type(screen.getByLabelText(/^pin$/i), '9999')
+    await userEvent.click(screen.getByRole('button', { name: /join team/i }))
+
+    await waitFor(() => expect(screen.getByText(/wrong pin/i)).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /set up manually/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /join team/i })).toBeInTheDocument()
+  })
 })
 
 // Renders in join-link mode and waits for the lookup to reveal the PIN field

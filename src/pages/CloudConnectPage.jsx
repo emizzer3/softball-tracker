@@ -197,8 +197,11 @@ export default function CloudConnectPage({ onComplete, joinShortId = null }) {
 
             {/* A failed lookup on the invite-link path must never be a dead
                 end: the Team ID is readOnly and there's no chooser to bail to
-                from here, so give an explicit way out. */}
-            {fromLink && joinError && (
+                from here, so give an explicit way out. Only when the lookup
+                itself failed — once we have the team, a wrong PIN is the error
+                on screen, and retrying the lookup or bailing to manual setup
+                would both be the wrong advice. */}
+            {fromLink && joinError && !foundTeam && (
               <div className="space-y-2">
                 <button
                   type="button"
