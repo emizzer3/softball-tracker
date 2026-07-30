@@ -1,0 +1,227 @@
+[
+  {
+    "utterance": "single",
+    "context": {},
+    "status": "verified",
+    "expected": {
+      "codes": [
+        "1B"
+      ],
+      "counts": [],
+      "hitZones": [
+        null
+      ],
+      "runnersScored": [
+        null
+      ],
+      "sacRuns": [
+        0
+      ]
+    }
+  },
+  {
+    "utterance": "strike, ball, single into right field",
+    "context": {},
+    "status": "verified",
+    "expected": {
+      "codes": [
+        "1B"
+      ],
+      "counts": [
+        "strike",
+        "ball"
+      ],
+      "hitZones": [
+        "RF"
+      ],
+      "runnersScored": [
+        null
+      ],
+      "sacRuns": [
+        0
+      ]
+    }
+  },
+  {
+    "utterance": "ground out to shortstop",
+    "context": {},
+    "status": "verified",
+    "expected": {
+      "codes": [
+        "G"
+      ],
+      "counts": [],
+      "hitZones": [
+        "SS"
+      ],
+      "runnersScored": [
+        null
+      ],
+      "sacRuns": [
+        0
+      ]
+    }
+  },
+  {
+    "utterance": "fielders choice turned two 6 4 3",
+    "context": {
+      "bases": [
+        true,
+        false,
+        false
+      ]
+    },
+    "status": "verified",
+    "expected": {
+      "codes": [
+        "FC"
+      ],
+      "counts": [],
+      "hitZones": [
+        null
+      ],
+      "runnersScored": [
+        null
+      ],
+      "sacRuns": [
+        0
+      ]
+    }
+  },
+  {
+    "utterance": "home run",
+    "context": {},
+    "status": "verified",
+    "expected": {
+      "codes": [
+        "HR"
+      ],
+      "counts": [],
+      "hitZones": [
+        null
+      ],
+      "runnersScored": [
+        null
+      ],
+      "sacRuns": [
+        0
+      ]
+    }
+  },
+  {
+    "utterance": "sac fly two tagged up",
+    "context": {
+      "bases": [
+        false,
+        true,
+        true
+      ]
+    },
+    "status": "verified",
+    "expected": {
+      "codes": [
+        "SAC"
+      ],
+      "counts": [],
+      "hitZones": [
+        null
+      ],
+      "runnersScored": [
+        null
+      ],
+      "sacRuns": [
+        2
+      ]
+    }
+  },
+  {
+    "utterance": "walk",
+    "context": {},
+    "status": "verified",
+    "expected": {
+      "codes": [
+        "BB"
+      ],
+      "counts": [],
+      "hitZones": [
+        null
+      ],
+      "runnersScored": [
+        null
+      ],
+      "sacRuns": [
+        0
+      ]
+    }
+  },
+  {
+    "utterance": "strike, ball, hit into right field, caught by their shortstop",
+    "context": {},
+    "status": "verified",
+    "note": "The user's own original spoken example, and the entry this corpus mechanism was built to catch. It took two fixes to close, neither sufficient alone: bare 'hit' was missing from OUTCOME_SYNONYMS (the third clause failed with no_outcome), and the cross-clause merge rule then preferred the LATER zone, so once 'hit' parsed the ball was still recorded at SS -- the shortstop who caught it -- rather than RF where it was hit. Kept as a verified entry rather than deleted: it is the only fixture asserting counts, a hit zone, a code override across clauses, and 'their' suppressing fielder credit all at once. Note putout is null by design; their shortstop is not on our roster.",
+    "expected": {
+      "codes": [
+        "F"
+      ],
+      "counts": [
+        "strike",
+        "ball"
+      ],
+      "hitZones": [
+        "RF"
+      ],
+      "runnersScored": [
+        null
+      ],
+      "sacRuns": [
+        0
+      ]
+    }
+  },
+  {
+    "utterance": "grounded into a double play",
+    "context": {
+      "bases": [
+        true,
+        false,
+        false
+      ]
+    },
+    "status": "verified",
+    "note": "Regression guard for a phrase that used to score as a DOUBLE. The literal words 'double play' resolved on the shorter 'double' outcome synonym, crediting the batter with a hit and losing two outs, while the only double-play test in the suite reached the flag through the 'turned two' synonym and never uttered the phrase. Kept in the corpus as well as the unit suite because this is the phrasing a scorekeeper actually says.",
+    "expected": {
+      "codes": [
+        "G"
+      ],
+      "counts": [],
+      "hitZones": [
+        null
+      ],
+      "runnersScored": [
+        null
+      ],
+      "sacRuns": [
+        0
+      ]
+    }
+  },
+  {
+    "utterance": "make that a double",
+    "context": {},
+    "status": "gap",
+    "note": "rbiFix ('make that' / 'correct that to') is matched as a Tier 3 action before outcomes are tried, so it swallows the rest of the clause: 'a double' never gets a chance to resolve to code 2B. The result is a contentless rbiFix action (runnersScored stays null, 'double' is reported as unmatched, confidence is low) instead of a correction that actually names a new outcome. Not fixed here -- the brief for this task does not cover teaching rbiFix to recognize a trailing outcome word, and inventing that behavior unilaterally would be scope creep. Recorded as a known gap for a future phase to address deliberately.",
+    "expected": {
+      "codes": [],
+      "counts": [],
+      "hitZones": [],
+      "actions": [
+        "rbiFix"
+      ],
+      "unmatched": [
+        "double"
+      ],
+      "runnersScored": [],
+      "sacRuns": []
+    }
+  }
+]
