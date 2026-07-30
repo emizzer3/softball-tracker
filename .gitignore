@@ -24,3 +24,9 @@ dist-ssr
 *.sw?
 .superpowers
 .playwright-mcp/
+
+# Local Supabase credentials for `npm run dev`. The deployed build gets these
+# from GitHub Actions secrets instead — never commit them.
+.env
+.env.*
+!.env.example
