@@ -157,8 +157,8 @@
   {
     "utterance": "strike, ball, hit into right field, caught by their shortstop",
     "context": {},
-    "status": "gap",
-    "note": "This is the user's own original spoken example. OUTCOME_SYNONYMS has 'single'/'singled'/'base hit' but no bare 'hit', so the third clause ('hit into right field') fails with no_outcome and the RF location is lost. The merge rule then never fires against it, so the fourth clause ('caught by their shortstop') parses standalone as a flyout located at SS (from the word 'shortstop') instead of merging in the RF location from the failed clause. Deliberately NOT fixed by adding bare 'hit' to OUTCOME_SYNONYMS: 'hit by pitch' is not one of the 11 canonical codes and a bare 'hit' synonym would misfire it into 1B. This is a product decision for the user, not a parser bug to patch silently. The `expected` block below records today's actual (wrong) output verbatim; if the grammar is ever changed to fix this, this assertion will fail and must be updated deliberately alongside status -> 'verified'.",
+    "status": "verified",
+    "note": "The user's own original spoken example, and the entry this corpus mechanism was built to catch. It took two fixes to close, neither sufficient alone: bare 'hit' was missing from OUTCOME_SYNONYMS (the third clause failed with no_outcome), and the cross-clause merge rule then preferred the LATER zone, so once 'hit' parsed the ball was still recorded at SS -- the shortstop who caught it -- rather than RF where it was hit. Kept as a verified entry rather than deleted: it is the only fixture asserting counts, a hit zone, a code override across clauses, and 'their' suppressing fielder credit all at once. Note putout is null by design; their shortstop is not on our roster.",
     "expected": {
       "codes": [
         "F"
@@ -168,10 +168,7 @@
         "ball"
       ],
       "hitZones": [
-        "SS"
-      ],
-      "failures": [
-        "no_outcome"
+        "RF"
       ],
       "runnersScored": [
         null

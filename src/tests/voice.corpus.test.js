@@ -40,7 +40,11 @@ const BASE_CONTEXT = {
   batterType: 'BBH',
 }
 
-const KNOWN_FAILING_COUNT = 2
+// Was 2. The bare-"hit" gap closed once "hit" entered OUTCOME_SYNONYMS and the
+// merge rule stopped preferring the later clause's zone; its entry is now
+// verified. This count is asserted, not observed, precisely so that closing a
+// gap requires editing this line.
+const KNOWN_FAILING_COUNT = 1
 
 // Run one corpus entry through parseUtterance and reduce the result down to
 // the shape `expected` is written in. The reduction itself lives in

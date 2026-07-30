@@ -15,8 +15,15 @@ export function normalize(text) {
 
 // Longer phrases must be matched before shorter ones by consumers —
 // "ground out" before "out", "home run" before "run".
+//
+// Bare "hit" carries no hit-by-pitch ambiguity in this league: there is no
+// rule awarding first base on a hit batter, so nobody says the phrase and the
+// app has no code for it. (LastPlayCard and ScoresheetPage contain dormant
+// 'HBP' branches; nothing produces that code and nothing here should start.)
+// If that rule ever changes, "hit by pitch" must be added as a LONGER phrase
+// than "hit" so the index claims it first — do not remove bare "hit" instead.
 export const OUTCOME_SYNONYMS = {
-  '1B':  ['single', 'singled', 'base hit', 'got a hit'],
+  '1B':  ['single', 'singled', 'base hit', 'got a hit', 'hit'],
   '2B':  ['double', 'doubled', 'two bagger'],
   '3B':  ['triple', 'tripled'],
   'HR':  ['home run', 'homer', 'homered', 'dinger', 'bomb', 'out of the park', 'grand slam'],

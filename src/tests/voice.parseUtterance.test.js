@@ -27,18 +27,15 @@ describe('parseUtterance', () => {
     expect(r.events.map(e => e.count ?? e.play.code)).toEqual(['strike', 'ball', '1B'])
   })
 
-  // NOTE: the brief's original fixture for this test was
-  // 'hit into right field, caught by their shortstop'. Under the grammar as
-  // it stands on disk, bare "hit" is not an outcome synonym (only "base hit"
-  // / "got a hit" are — see OUTCOME_SYNONYMS in vocabulary.js), so that first
-  // clause fails with no_outcome and never reaches kind: 'outcome'. The merge
-  // rule only fires when the immediately-preceding event is itself a
-  // successful outcome, so the brief's fixture cannot exercise refinement
-  // as written — it was authored before later layers narrowed "hit" out of
-  // the outcome vocabulary. Replaced with a fixture built from vocabulary
-  // that actually exists today, exercising the same rule: an outcome with a
-  // zone (a hit landing somewhere) followed by a bare fielding-outcome
-  // clause with no zone of its own inherits the earlier location.
+  // The brief's original fixture for this test was 'hit into right field,
+  // caught by their shortstop' — the user's own spoken example. It was
+  // substituted at the time because bare "hit" was not an outcome synonym, so
+  // the first clause failed with no_outcome and never reached kind: 'outcome',
+  // leaving the merge rule nothing to fire against. Both causes are now fixed
+  // ("hit" is in OUTCOME_SYNONYMS; the merge rule keeps the earlier zone), and
+  // the original fixture is restored as its own test below. This substitute
+  // stays: it covers the complementary case where the refining clause has no
+  // zone of its own and must inherit one.
   it('lets a later outcome refine the one immediately before it', () => {
     const r = parseUtterance('single to left field, caught', ctx)
     const outcomes = r.events.filter(e => e.kind === 'outcome')
@@ -46,6 +43,24 @@ describe('parseUtterance', () => {
     expect(outcomes[0].play.code).toBe('F')
     expect(outcomes[0].play.hitZone).toBe('LF')
     expect(outcomes[0].play.putout).toBeNull()
+  })
+
+  // The example this whole feature was specified from, restored from the
+  // original brief. It exercises counts, a hit zone, a code override across
+  // clauses, and "their" suppressing fielder credit in one sentence.
+  it('parses the original spoken example end to end', () => {
+    const r = parseUtterance('strike, ball, hit into right field, caught by their shortstop', ctx)
+    const outcomes = r.events.filter(e => e.kind === 'outcome')
+
+    expect(r.events.filter(e => e.kind === 'count').map(e => e.count)).toEqual(['strike', 'ball'])
+    expect(outcomes).toHaveLength(1)
+    // Caught, so the flyout code overrides the single...
+    expect(outcomes[0].play.code).toBe('F')
+    // ...but the ball was hit to right field, not to the shortstop who caught it.
+    expect(outcomes[0].play.hitZone).toBe('RF')
+    // "their" shortstop is not on our roster and gets no putout.
+    expect(outcomes[0].play.putout).toBeNull()
+    expect(r.events.every(e => e.ok)).toBe(true)
   })
 
   // The merge rule's zone precedence, pinned. Under the original later-wins
