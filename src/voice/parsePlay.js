@@ -423,11 +423,24 @@ export function parsePlay(transcript, context) {
 // failed (and why, via `reason`) alongside the fragments that succeeded.
 //
 // Merge rule: when an outcome event directly follows another successful
-// outcome event, the later `code` wins and the earlier event's hitZone /
-// hitLocation carry forward (only filling in where the later event left them
-// null). This reaches back exactly one event — a count, action, or failed
-// clause in between breaks the chain, so refinement never skips over
-// intervening events to reach an earlier outcome.
+// outcome event, the later `code` wins and the EARLIER hitZone / hitLocation
+// wins (the later event's zone fills in only where the earlier left it null).
+// This reaches back exactly one event — a count, action, or failed clause in
+// between breaks the chain, so refinement never skips over intervening events
+// to reach an earlier outcome.
+//
+// Earliest-zone-wins is consumeLeftmost's rule lifted across the clause
+// boundary, and for the same reason: the first zone spoken is where the ball
+// WENT, while a zone named later in the sentence is usually the fielder who
+// handled it. "fly ball to left, caught by second" was hit to left field; the
+// second baseman is who caught it, not where it landed.
+//
+// Keeping the two consistent is not cosmetic. splitClauses cuts on commas, so
+// under later-wins the same sentence parsed to two different hit locations
+// depending only on whether a comma happened to fall between the two zone
+// words — and in Phase 3 those commas come from the speech recognizer, not
+// from the speaker. A rule that reads punctuation the speaker never uttered
+// cannot be depended on by anything above it.
 export function parseUtterance(transcript, context, resolver = parsePlay) {
   const clauses = splitClauses(transcript)
   const events = []
@@ -441,8 +454,8 @@ export function parseUtterance(transcript, context, resolver = parsePlay) {
         ...result,
         play: {
           ...result.play,
-          hitZone: result.play.hitZone ?? prev.play.hitZone,
-          hitLocation: result.play.hitLocation ?? prev.play.hitLocation,
+          hitZone: prev.play.hitZone ?? result.play.hitZone,
+          hitLocation: prev.play.hitLocation ?? result.play.hitLocation,
         },
       }
       continue

@@ -48,6 +48,53 @@ describe('parseUtterance', () => {
     expect(outcomes[0].play.putout).toBeNull()
   })
 
+  // The merge rule's zone precedence, pinned. Under the original later-wins
+  // rule every assertion in this block returned the SECOND zone; each one
+  // fails if that rule is restored.
+  describe('zone precedence across the clause boundary', () => {
+    // The defect that motivated the rule: a comma is the only difference
+    // between these two, and it used to be the only thing deciding where the
+    // ball was recorded. In Phase 3 the recognizer inserts those commas, so
+    // this pair must agree or nothing above it can trust a hit location.
+    it('records the same hit zone with and without the comma', () => {
+      const withComma = parseUtterance('fly ball to left, caught by second', ctx)
+      const without = parseUtterance('fly ball to left caught by second', ctx)
+      const zone = r => r.events.filter(e => e.kind === 'outcome')[0].play.hitZone
+
+      expect(zone(withComma)).toBe('LF')
+      expect(zone(without)).toBe('LF')
+      expect(zone(withComma)).toBe(zone(without))
+    })
+
+    it('keeps the first zone when the refining clause names a fielder', () => {
+      const r = parseUtterance('single to left, caught by second', ctx)
+      const outcomes = r.events.filter(e => e.kind === 'outcome')
+      expect(outcomes).toHaveLength(1)
+      expect(outcomes[0].play.code).toBe('F')
+      expect(outcomes[0].play.hitZone).toBe('LF')
+      // The later clause still owns fielder credit — only the LOCATION is
+      // inherited from the earlier clause.
+      expect(outcomes[0].play.putout).toBe('Beth')
+    })
+
+    it('carries hitLocation with hitZone, not independently of it', () => {
+      const r = parseUtterance('double to left center, caught by second', ctx)
+      const play = r.events.filter(e => e.kind === 'outcome')[0].play
+      expect(play.hitZone).toBe('LC')
+      expect(play.hitLocation).toEqual({ x: 113, y: 113 })
+    })
+
+    // Earliest-wins must not mean "earliest event wins even when it has no
+    // zone" — a refining clause is still the only source of location when the
+    // first clause never named one.
+    it('still fills in from the later clause when the first has no zone', () => {
+      const r = parseUtterance('single, ground out to shortstop', ctx)
+      const play = r.events.filter(e => e.kind === 'outcome')[0].play
+      expect(play.code).toBe('G')
+      expect(play.hitZone).toBe('SS')
+    })
+  })
+
   it('does not reach back more than one event when refining', () => {
     const r = parseUtterance('single, strike, double', ctx)
     const codes = r.events.filter(e => e.kind === 'outcome').map(e => e.play.code)
