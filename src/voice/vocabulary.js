@@ -30,7 +30,9 @@ export const OUTCOME_SYNONYMS = {
   'BB':  ['walk', 'walked', 'ball four', 'free pass'],
   'K':   ['strikeout', 'struck out', 'strike three', 'punched out'],
   'F':   ['flyout', 'fly out', 'flied out', 'popped up', 'pop out', 'caught', 'fly ball'],
-  'G':   ['groundout', 'ground out', 'grounded out', 'grounder', 'thrown out at first'],
+  // 'grounded' (not just 'grounded out') so "grounded into a double play"
+  // still resolves to a groundout once the flag phrase has been stripped.
+  'G':   ['groundout', 'ground out', 'grounded out', 'grounded', 'grounder', 'thrown out at first'],
   'E':   ['error', 'on error', 'booted', 'dropped it', 'safe on error'],
   'FC':  ['fielders choice', 'force out', 'forced out', 'forced at second'],
   'SAC': ['sac fly', 'sacrifice fly', 'tagged up and scored'],

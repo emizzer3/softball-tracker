@@ -179,6 +179,33 @@
     }
   },
   {
+    "utterance": "grounded into a double play",
+    "context": {
+      "bases": [
+        true,
+        false,
+        false
+      ]
+    },
+    "status": "verified",
+    "note": "Regression guard for a phrase that used to score as a DOUBLE. The literal words 'double play' resolved on the shorter 'double' outcome synonym, crediting the batter with a hit and losing two outs, while the only double-play test in the suite reached the flag through the 'turned two' synonym and never uttered the phrase. Kept in the corpus as well as the unit suite because this is the phrasing a scorekeeper actually says.",
+    "expected": {
+      "codes": [
+        "G"
+      ],
+      "counts": [],
+      "hitZones": [
+        null
+      ],
+      "runnersScored": [
+        null
+      ],
+      "sacRuns": [
+        0
+      ]
+    }
+  },
+  {
     "utterance": "make that a double",
     "context": {},
     "status": "gap",

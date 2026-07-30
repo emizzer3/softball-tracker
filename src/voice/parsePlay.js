@@ -16,6 +16,11 @@ import { splitClauses } from './splitClauses'
 // the spray chart and leave putout null.
 const FIELDER_CREDIT_CODES = new Set(['F', 'G', 'FC', 'SAC', 'E'])
 
+// Codes that credit the batter with a hit. Used to catch the one combination
+// the grammar can produce but the game cannot: a hit alongside a double or
+// triple play flag.
+const HIT_CODES = new Set(['1B', '2B', '3B', 'HR'])
+
 function emptyPlay() {
   return {
     code: null, hitLocation: null, hitZone: null,
@@ -184,14 +189,27 @@ export function parsePlay(transcript, context) {
   const play = emptyPlay()
   let rest = text
 
-  // "triple play" must not be swallowed by the "triple" outcome synonym.
-  // Strip it and record the flag, then fall through: the rest of the clause
-  // (a chain, "unassisted", nothing at all) still needs the normal pipeline
-  // below to run. If nothing else in the clause resolves to an outcome or
-  // count, a bare triple-play defaults to FC (see the fallback below).
-  if (/\btriple play\b/.test(rest)) {
-    play.triplePlay = true
-    rest = rest.replace(/\btriple play\b/, ' ').replace(/\s+/g, ' ').trim()
+  // "double play" / "triple play" must not be swallowed by the "double" and
+  // "triple" outcome synonyms, which are shorter and share their opening word.
+  // Strip the phrase and record the flag, then fall through: the rest of the
+  // clause (a chain, "unassisted", nothing at all) still needs the normal
+  // pipeline below to run. If nothing else in the clause resolves to an
+  // outcome or count, a bare double/triple play defaults to FC (see the
+  // fallback below).
+  //
+  // Both are handled here rather than by MODIFIER_INDEX because that index is
+  // only consulted AFTER an outcome has been claimed — far too late, since the
+  // damage is the outcome match itself. Untreated, "double play" scored as a
+  // DOUBLE: a hit credited to the batter, and two outs lost. "turned two" and
+  // "two for one" need no such rescue and stay in MODIFIER_SYNONYMS, because
+  // they share no prefix with any outcome word.
+  const PLAY_FLAGS = [['triple play', 'triplePlay'], ['double play', 'doublePlay']]
+  for (const [phrase, flag] of PLAY_FLAGS) {
+    const re = new RegExp(`\\b${phrase}\\b`)
+    if (re.test(rest)) {
+      play[flag] = true
+      rest = rest.replace(re, ' ').replace(/\s+/g, ' ').trim()
+    }
   }
 
   let kind = null
@@ -268,10 +286,25 @@ export function parsePlay(transcript, context) {
     }
   }
 
-  // A triple play with nothing else recognizable in the clause (no outcome
-  // word, e.g. "triple play" alone or "triple play unassisted") defaults to FC.
-  if (!kind && play.triplePlay) {
+  // A double or triple play with nothing else recognizable in the clause (no
+  // outcome word — "double play" alone, "triple play unassisted") defaults to
+  // FC. Same ruling for both: the flag carries what actually happened, and FC
+  // is the code the app already uses for a batter retired on a fielder's play.
+  if (!kind && (play.triplePlay || play.doublePlay)) {
     kind = 'outcome'
+    play.code = 'FC'
+  }
+
+  // A batter who hit into a double play did not get a hit. Stripping the flag
+  // phrase above is what makes this check necessary: it removes the longer
+  // phrase that would otherwise outrank a hit synonym, so "hit into a double
+  // play" resolves on bare "hit" and lands on 1B. Downgrading to FC keeps the
+  // flag (which records what happened) while refusing to credit a hit.
+  //
+  // Only the flags set by the strip above can reach this point; "turned two"
+  // and "two for one" are matched later, in the modifier block, and share no
+  // prefix with an outcome word — they never had the collision this repairs.
+  if (kind === 'outcome' && HIT_CODES.has(play.code) && (play.triplePlay || play.doublePlay)) {
     play.code = 'FC'
   }
 

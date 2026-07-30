@@ -182,6 +182,65 @@ describe('parsePlay — modifiers and chains', () => {
     expect(r.play.code).not.toBe('3B')
   })
 
+  // The literal phrase "double play", which the test above never utters — it
+  // reaches the flag through the 'turned two' synonym instead. That gap is
+  // exactly how this survived: "double play" resolved on the shorter "double"
+  // synonym and scored a DOUBLE, crediting the batter with a hit and losing
+  // two outs, while a green test named "flags a double play" sat beside it.
+  describe('the literal phrase "double play"', () => {
+    it('never scores as a double', () => {
+      const r = parsePlay('double play', ctx)
+      expect(r.play.code).not.toBe('2B')
+      expect(r.play.doublePlay).toBe(true)
+    })
+
+    it('falls through to FC when nothing else in the clause resolves', () => {
+      const r = parsePlay('double play', ctx)
+      expect(r.play.code).toBe('FC')
+      expect(r.unmatched).toEqual([])
+    })
+
+    it('leaves a real outcome word in charge when one is present', () => {
+      const r = parsePlay('ground out double play', ctx)
+      expect(r.play.code).toBe('G')
+      expect(r.play.doublePlay).toBe(true)
+    })
+
+    it('still resolves a chain alongside the flag', () => {
+      const r = parsePlay('ground out double play 6 4 3', ctx)
+      expect(r.play.code).toBe('G')
+      expect(r.play.doublePlay).toBe(true)
+      expect(r.play.assist).toBe('Sarah')
+      expect(r.play.putout).toBe('Beth')
+    })
+
+    // A batter who hit into a double play is out, not on first. Bare "hit" is
+    // a generic verb, and stripping "double play" removes the longer phrase
+    // that would otherwise have outranked it.
+    it('does not credit a hit to a batter who hit into one', () => {
+      const r = parsePlay('hit into a double play', ctx)
+      expect(r.play.code).toBe('FC')
+      expect(r.play.doublePlay).toBe(true)
+    })
+
+    it('reads "grounded into a double play" as a groundout', () => {
+      const r = parsePlay('grounded into a double play', ctx)
+      expect(r.play.code).toBe('G')
+      expect(r.play.doublePlay).toBe(true)
+      expect(r.unmatched).toEqual([])
+    })
+
+    // The guard must not cost us real doubles.
+    it.each(['double', 'doubled', 'two bagger', 'double to left center'])(
+      'still scores %j as a double',
+      utterance => {
+        const r = parsePlay(utterance, ctx)
+        expect(r.play.code).toBe('2B')
+        expect(r.play.doublePlay).toBe(false)
+      },
+    )
+  })
+
   it('assigns a two-link chain as assist then putout', () => {
     const r = parsePlay('ground out short to first', ctx)
     expect(r.play.assist).toBe('Sarah')
