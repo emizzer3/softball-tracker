@@ -799,23 +799,46 @@ export function resolveFielder(token, context) {
 }
 ```
 
+> **AMENDED 2026-07-28 after Task 5 review — this supersedes the original
+> snippet below.** As first written, this block applied fielder resolution and
+> the `unknown_player` rejection to *every* outcome code, so
+> `parsePlay('single into right field', ctx)` assigned a putout, and was
+> rejected outright when RF was unfilled. A single is not an out. The human
+> partner ruled:
+>
+> - Fielder credit is gated on `play.code` being one of **`F`, `G`, `FC`,
+>   `SAC`, `E`** (`FIELDER_CREDIT_CODES`).
+> - **`putout` means "fielder involved in the play"**, not strictly "recorded
+>   the out" — that is why `E` is included. Every later task reading `putout`
+>   must use this meaning.
+> - All other codes (`1B`, `2B`, `3B`, `HR`, `BB`, `K`) still set `hitZone` and
+>   `hitLocation` and still consume the zone phrase so it does not leak into
+>   `unmatched`, but leave `putout` null and skip the `unknown_player` check.
+> - The gate applies to the bare-first-name `else` branch too.
+> - `isTheirs` suppression layers on top of the gate, unchanged.
+
 In `parsePlay`, replace the zone block from Task 4 with this version, which also
 handles possessives and fielder credit:
 
 ```js
+  // Only these codes involve a fielder. `putout` means "fielder involved in
+  // the play" — E is included because an error names the fielder who made it.
+  const FIELDER_CREDIT_CODES = new Set(['F', 'G', 'FC', 'SAC', 'E'])
+
   // "their" suppresses fielder credit: opponents are not on our roster and
   // must never receive PO/A. "our" is explicit-ours and is simply consumed.
   const isTheirs = /\btheir\b/.test(rest)
   rest = rest.replace(/\b(their|our|its)\b/g, ' ').replace(/\s+/g, ' ').trim()
 
   if (kind === 'outcome') {
+    const wantsFielder = FIELDER_CREDIT_CODES.has(play.code)
     const zoneHit = consume(rest, ZONE_INDEX)
     if (zoneHit) {
       play.hitZone = zoneHit.key
       play.hitLocation = ZONE_CENTROIDS[zoneHit.key] ?? null
       rest = zoneHit.rest
 
-      if (!isTheirs) {
+      if (wantsFielder && !isTheirs) {
         const name = playerAtPosition(zoneHit.key, context)
         if (!name) {
           return {
@@ -825,7 +848,7 @@ handles possessives and fielder credit:
         }
         play.putout = name
       }
-    } else {
+    } else if (wantsFielder) {
       // No position word — try a bare first name, e.g. "fly out caught by Beth".
       for (const token of rest.split(' ')) {
         const name = resolveFielder(token, context)
