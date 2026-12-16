@@ -8,6 +8,7 @@ import LastPlayCard from '../components/LastPlayCard'
 import OutcomeGuideSheet from '../components/OutcomeGuideSheet'
 import FieldingModal from '../components/FieldingModal'
 import HitLocationModal from '../components/HitLocationModal'
+import { restoreGame, score } from '../scoring'
 import { validateOrder } from '../battingOrder'
 import { setActiveGame, getRoster } from '../storage'
 
@@ -27,58 +28,17 @@ const OUTCOMES = [
   { code: 'SAC',label: 'Sac Fly',           color: 'btn-ghost',   hit: false },
 ]
 
-const BASES_ON_OUTCOME = {
-  '1B': 1, '2B': 2, '3B': 3, 'HR': 4, 'E': 1, 'FC': 1,
-  // SAC handled separately — user picks how many runners tagged up and scored
-  // BB handled separately — co-ed rule: BBH walks to 2B, SBH walks to 1B
-}
-
-function initState(setup) {
-  return {
-    inning: 1,
-    half: 'top',      // top = away batting, bottom = home batting
-    outs: 0,
-    balls: 0,
-    strikes: 0,
-    bases: [false, false, false], // [1st, 2nd, 3rd]
-    batterIndex: 0,
-    homeScore: 0,
-    awayScore: 0,
-    atBats: [],
-    playLog: [],
-    fieldingLog: {}, // { "1-top": { position: playerName } }
-    done: false,
-    inningScores: Array.from({ length: setup.innings }, () => ({ home: 0, away: 0 })),
-  }
-}
-
-function basesAdvanced(bases, by) {
-  let runners = bases.flatMap((occ, i) => occ ? [i + 1] : [])
-  let runs = 0
-  runners = runners.map(b => b + by)
-  const newBases = [false, false, false]
-  for (const b of runners) {
-    if (b >= 4) runs++
-    else newBases[b - 1] = true
-  }
-  return [newBases, runs]
-}
-
 export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
-  const [gs, setGs] = useState(() => savedState?.gameState || initState(setup))
+  const [active, setActive] = useState(() => restoreGame(setup, savedState))
+  const { gameState: gs, battingOrder, history, redoStack } = active
+  const lastAction = gs.lastAction
   const [showFielding, setShowFielding] = useState(false)
   const [showSub, setShowSub] = useState(false)
   const [subFrom, setSubFrom] = useState('')
   const [subTo, setSubTo] = useState('')
-  const [battingOrder, setBattingOrder] = useState(savedState?.battingOrder || setup.battingOrder)
-  const [lastAction, setLastAction] = useState(null)
   const [showPutout, setShowPutout] = useState(false)
   const [pendingOutCode, setPendingOutCode] = useState(null)
   const [showGuide, setShowGuide] = useState(false)
-  // Multi-step undo / redo — full state snapshots, capped at HISTORY_LIMIT
-  const HISTORY_LIMIT = 30
-  const [history,    setHistory]    = useState(() => savedState?.history    || [])
-  const [redoStack,  setRedoStack]  = useState(() => savedState?.redoStack  || [])
   const [showHitLoc, setShowHitLoc] = useState(false)
   const [pendingHitCode, setPendingHitCode] = useState(null)
   const [pendingHitLoc, setPendingHitLoc] = useState(null)
@@ -106,185 +66,25 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
   const opponentName = weAreHome ? setup.away : setup.home
   const displayBatter = isOurBatting ? batter : opponentName
 
-  // Persist a new game state — pushes the OLD state to history and clears redo by default.
-  // Pass { skipHistory: true } from undo/redo so they don't pollute their own stacks.
-  function persist(newGs, { skipHistory = false } = {}) {
-    if (skipHistory) {
-      setActiveGame({ setup, gameState: newGs, battingOrder, history, redoStack })
-      setGs(newGs)
-      return
+  function dispatch(action) {
+    const next = score(active, action, teamRoster)
+    if (next === active) return false
+    try {
+      setActiveGame(next)
+    } catch {
+      window.alert('Could not save this play. Your previous score is unchanged. Free up device storage and try again.')
+      return false
     }
-    const newHistory   = [...history, { ...gs, orderSnapshot: battingOrder }].slice(-HISTORY_LIMIT)
-    const newRedoStack = []
-    setHistory(newHistory)
-    setRedoStack(newRedoStack)
-    setActiveGame({ setup, gameState: newGs, battingOrder, history: newHistory, redoStack: newRedoStack })
-    setGs(newGs)
+    setActive(next)
+    return true
   }
 
-  function undo() {
-    if (history.length === 0) return
-    const { orderSnapshot = battingOrder, ...prev } = history[history.length - 1]
-    const newHistory   = history.slice(0, -1)
-    const newRedoStack = [...redoStack, { ...gs, orderSnapshot: battingOrder }].slice(-HISTORY_LIMIT)
-    setHistory(newHistory)
-    setRedoStack(newRedoStack)
-    setActiveGame({ setup, gameState: prev, battingOrder: orderSnapshot, history: newHistory, redoStack: newRedoStack })
-    setBattingOrder(orderSnapshot)
-    setGs(prev)
-    setLastAction(null)
-  }
-
-  function redo() {
-    if (redoStack.length === 0) return
-    const { orderSnapshot = battingOrder, ...next } = redoStack[redoStack.length - 1]
-    const newRedoStack = redoStack.slice(0, -1)
-    const newHistory   = [...history, { ...gs, orderSnapshot: battingOrder }].slice(-HISTORY_LIMIT)
-    setHistory(newHistory)
-    setRedoStack(newRedoStack)
-    setActiveGame({ setup, gameState: next, battingOrder: orderSnapshot, history: newHistory, redoStack: newRedoStack })
-    setBattingOrder(orderSnapshot)
-    setGs(next)
-    setLastAction(null)
-  }
-
-  // Ball-in-play outcomes that prompt for a hit location
+  const undo = () => dispatch({ type: 'undo' })
+  const redo = () => dispatch({ type: 'redo' })
   const BALL_IN_PLAY = ['1B','2B','3B','HR','F','G','E','FC','SAC']
 
-  // Core outcome logic — separated so it can be called with optional playLog extras
   function finishOutcome(code, extraPlayLog = [], hitLocation = null, sacRuns = 0, doublePlay = false, triplePlay = false) {
-    const by = BASES_ON_OUTCOME[code] || 0
-    const isOut = ['K','F','G','SAC','FC'].includes(code)
-    const scoringTeam = gs.half === 'top' ? 'away' : 'home'
-    const finalBalls = gs.balls
-    const finalStrikes = gs.strikes
-    const g = { ...gs, balls: 0, strikes: 0 }
-
-    let newBases = [...g.bases]
-    let runs = 0
-
-    if (code === 'FC') {
-      // Fielder's Choice: lead runner is forced out.
-      // Normally batter is safe at 1B. On a double play, batter is also out.
-      for (let i = 2; i >= 0; i--) {
-        if (newBases[i]) { newBases[i] = false; break }
-      }
-      if (!doublePlay) newBases[0] = true
-    } else if (code === 'G' && doublePlay) {
-      // Ground-ball double play: batter is out (no base) + lead runner forced out
-      for (let i = 2; i >= 0; i--) {
-        if (newBases[i]) { newBases[i] = false; break }
-      }
-    } else if (code === 'BB') {
-      // Walk: only forced runners advance (chain from 1B). Co-ed rule:
-      // BBH walks to 2B, SBH walks to 1B.
-      const walkBases = batterType === 'BBH' ? 2 : 1
-
-      // Step 1: standard walk to 1B with chain force
-      let chainEnd = 0
-      while (chainEnd < 3 && newBases[chainEnd]) chainEnd++
-      if (chainEnd === 3) {
-        runs++ // bases-loaded walk → 1 run forced home
-      } else {
-        newBases[chainEnd] = true
-      }
-
-      // Step 2: BBH walk — batter advances from 1B to 2B with chain force
-      if (walkBases >= 2) {
-        let chainEnd2 = 1
-        while (chainEnd2 < 3 && newBases[chainEnd2]) chainEnd2++
-        if (chainEnd2 === 3) {
-          runs++ // chain force from 1B→2B→3B→home scores another run
-          newBases[0] = false
-        } else {
-          newBases[chainEnd2] = true
-          newBases[0] = false
-        }
-      }
-    } else if (code === 'SAC') {
-      // Sacrifice fly: user has told us how many runners tagged up and scored.
-      // Remove the N lead runners from the bases — they're the ones who scored.
-      runs = sacRuns
-      let removed = 0
-      for (let i = 2; i >= 0 && removed < sacRuns; i--) {
-        if (newBases[i]) { newBases[i] = false; removed++ }
-      }
-      // Batter is out — doesn't go on base.
-    } else if (by > 0) {
-      const [advanced, r] = basesAdvanced(newBases, by)
-      runs = r
-      newBases = advanced
-      if (by === 4) runs++                        // HR: batter scores too
-      else if (!isOut) newBases[by - 1] = true    // batter stops on base (not for outs)
-    }
-
-    const atBat = {
-      id: Date.now(),
-      batter: displayBatter,
-      inning: g.inning,
-      half: g.half,
-      outcome: code,
-      rbi: runs,
-      bases: [...newBases],
-      hitLocation: hitLocation || null,
-      ...(isOurBatting ? { finalBalls, finalStrikes } : { isOpponent: true }),
-    }
-    g.atBats = [...g.atBats, atBat]
-
-    if (extraPlayLog.length > 0) {
-      g.playLog = [...g.playLog, ...extraPlayLog]
-    }
-
-    // Score runs regardless of whether the batter was out (covers SAC fly, etc.)
-    if (runs > 0) {
-      if (scoringTeam === 'home') g.homeScore += runs
-      else g.awayScore += runs
-      const scores = [...g.inningScores]
-      scores[g.inning - 1] = {
-        ...scores[g.inning - 1],
-        [scoringTeam]: (scores[g.inning - 1][scoringTeam] || 0) + runs,
-      }
-      g.inningScores = scores
-    }
-
-    if (isOut) {
-      g.outs++
-      if (doublePlay || triplePlay) g.outs++ // second out from the DP/TP
-      if (triplePlay) g.outs++              // third out from the TP
-      if (g.outs >= 3) {
-        newBases = [false, false, false]
-        g.outs = 0
-        if (g.half === 'top') {
-          // Walk-off: if home team already leads at end of last top inning, skip bottom
-          if (g.inning >= setup.innings && g.homeScore > g.awayScore) {
-            g.done = true
-          } else {
-            g.half = 'bottom'
-          }
-        } else {
-          if (g.inning >= setup.innings) {
-            g.done = true
-          } else {
-            g.inning++
-            g.half = 'top'
-          }
-        }
-      }
-    }
-
-    // Walk-off mid-inning: home team takes the lead in the bottom of the last inning
-    if (!g.done && g.half === 'bottom' && g.inning >= setup.innings && g.homeScore > g.awayScore) {
-      g.done = true
-    }
-
-    g.bases = newBases
-    // Only advance our batting order when WE are batting — opponent at-bats must not skip our lineup
-    if (isOurBatting) {
-      g.batterIndex = g.done ? g.batterIndex : (g.batterIndex + 1) % battingOrder.length
-    }
-
-    setLastAction(prev => ({ ...prev, code, batter: displayBatter, rbi: runs }))
-    persist(g)
+    dispatch({ type: 'outcome', code, extraPlayLog, hitLocation, sacRuns, doublePlay, triplePlay, id: (gs.atBats.at(-1)?.id || 0) + 1 })
   }
 
   function applyOutcome(code) {
@@ -300,7 +100,6 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
       const extraLog = catcher
         ? [{ type: 'putout', fielder: catcher, assister: null, inning: gs.inning, half: gs.half, outCode: code, batter: displayBatter }]
         : []
-      setLastAction({ code, batter: displayBatter, rbi: 0, autoFielder: catcher || null, fielder: null, assister: null })
       finishOutcome(code, extraLog)
     } else if ((code === 'G' || code === 'F') && !isOurBatting) {
       // Putout modal only when WE are fielding — credit our fielder.
@@ -312,7 +111,6 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
       setPendingOutCode('SAC')
       setShowPutout(true)
     } else {
-      setLastAction({ code, batter: displayBatter, rbi: 0, fielder: null, assister: null, autoFielder: null })
       finishOutcome(code)
     }
   }
@@ -338,7 +136,6 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
       setPendingSacLoc(location)
       setShowSacRuns(true)
     } else {
-      setLastAction({ code, batter: displayBatter, rbi: 0, fielder: null, assister: null, autoFielder: null })
       finishOutcome(code, [], location)
       setPendingHitLoc(null)
     }
@@ -346,7 +143,6 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
 
   function confirmSacRuns(n) {
     setShowSacRuns(false)
-    setLastAction({ code: 'SAC', batter: displayBatter, rbi: n, fielder: null, assister: null, autoFielder: null })
     finishOutcome('SAC', [], pendingSacLoc, n)
     setPendingSacLoc(null)
   }
@@ -357,7 +153,6 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
       const extraLog = fielder
         ? [{ type: 'putout', fielder, assister: assister || null, inning: gs.inning, half: gs.half, outCode: 'SAC', batter: displayBatter }]
         : []
-      setLastAction({ code: 'SAC', batter: displayBatter, rbi: pendingSacRuns, fielder: fielder || null, assister: assister || null, autoFielder: null })
       finishOutcome('SAC', extraLog, pendingSacLoc, pendingSacRuns, false, false)
       setPendingOutCode(null)
       setPendingSacLoc(null)
@@ -375,7 +170,6 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
       extraLog.push({ type: 'putout', fielder: fielder2, assister: assister2 || null, inning: gs.inning, half: gs.half, outCode: pendingOutCode, batter: null })
     }
 
-    setLastAction({ code: pendingOutCode, batter: displayBatter, rbi: 0, fielder: fielder || null, assister: assister || null, autoFielder: null, doublePlay, triplePlay })
     finishOutcome(pendingOutCode, extraLog, pendingHitLoc, 0, doublePlay, triplePlay)
     setPendingOutCode(null)
     setPendingHitLoc(null)
@@ -383,201 +177,34 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
   }
 
   function addCount(type) {
-    const g = { ...gs }
-    if (type === 'ball') {
-      if (g.balls === 3) { applyOutcome('BB'); return }
-      g.balls++
-    } else {
-      if (g.strikes === 2) { applyOutcome('K'); return }
-      g.strikes++
-    }
-    persist(g)
+    if (type === 'ball' && gs.balls === 3) return applyOutcome('BB')
+    if (type === 'strike' && gs.strikes === 2) return applyOutcome('K')
+    dispatch({ type })
   }
 
-  function addError(fielderName) {
-    const g = { ...gs }
-    g.playLog = [...g.playLog, { type: 'error', fielder: fielderName, inning: g.inning, half: g.half }]
-    persist(g)
-  }
+  const addError = fielder => dispatch({ type: 'error', fielder })
+  const recordOpponentOut = () => dispatch({ type: 'out' })
+  const recordOpponentRun = () => dispatch({ type: 'run' })
+  const recordOurRun = recordOpponentRun
+  const recordBattingRunnerOut = () => dispatch({ type: 'runnerOut' })
+  const recordFieldingRunnerOut = (fielder, assister) => dispatch({ type: 'runnerOut', fielder, assister })
+  const updateLastAtBatRbi = delta => dispatch({ type: 'rbi', delta })
+  const toggleBase = index => dispatch({ type: 'base', index })
 
   function doSub() {
-    if (!subFrom || !subTo || subFrom === subTo || typeMismatch) return
     const incoming = benchPlayers.find(p => p.name === subTo)
-    if (!incoming || !battingOrder.includes(subFrom)) return
-    const newOrder = battingOrder.map(n => n === subFrom ? subTo : n)
-    const g = {
-      ...gs,
-      substitutes: gameRoster.some(p => p.name === subTo)
-        ? gs.substitutes || []
-        : [...(gs.substitutes || []), incoming],
-      playLog: [...gs.playLog, { type: 'sub', out: subFrom, in: subTo, inning: gs.inning, half: gs.half }],
-    }
-    // Persist directly with new battingOrder (can't use persist() as it captures old battingOrder)
-    const newHistory = [...history, { ...gs, orderSnapshot: battingOrder }].slice(-HISTORY_LIMIT)
-    setActiveGame({ setup, gameState: g, battingOrder: newOrder, history: newHistory, redoStack: [] })
-    setHistory(newHistory)
-    setRedoStack([])
-    setGs(g)
-    setBattingOrder(newOrder)
+    if (!dispatch({ type: 'sub', from: subFrom, incoming })) return
     setShowSub(false)
     setSubFrom('')
     setSubTo('')
   }
 
-  // Simplified fielding-half helpers — used when opponents are batting (top of inning)
-  function recordOpponentOut() {
-    const g = { ...gs, balls: 0, strikes: 0 }
-    g.outs++
-    if (g.outs >= 3) {
-      g.bases = [false, false, false]
-      g.outs = 0
-      if (weAreHome) {
-        // Walk-off: if we're home and leading at end of last top inning, no need to bat
-        if (g.inning >= setup.innings && g.homeScore > g.awayScore) {
-          g.done = true
-        } else {
-          g.half = 'bottom'
-        }
-      } else {
-        // We're away, fielding bottom (home batting) — 3 outs ends inning
-        if (g.inning >= setup.innings) {
-          g.done = true
-        } else {
-          g.inning++
-          g.half = 'top'
-        }
-      }
-    }
-    persist(g)
-  }
-
-  function recordOpponentRun() {
-    const g = { ...gs }
-    // Opponent is home if we're away, and vice versa
-    const opponentSide = weAreHome ? 'away' : 'home'
-    if (opponentSide === 'away') g.awayScore++
-    else g.homeScore++
-    const scores = [...g.inningScores]
-    scores[g.inning - 1] = { ...scores[g.inning - 1], [opponentSide]: (scores[g.inning - 1][opponentSide] || 0) + 1 }
-    g.inningScores = scores
-    // Walk-off: home opponent takes the lead in the bottom of the last inning
-    if (!weAreHome && g.half === 'bottom' && g.inning >= setup.innings && g.homeScore > g.awayScore) {
-      g.done = true
-    }
-    persist(g)
-  }
-
-  function recordOurRun() {
-    // Manually score a run for whichever side is currently batting
-    const g = { ...gs }
-    const battingSide = gs.half === 'top' ? 'away' : 'home'
-    if (battingSide === 'away') g.awayScore++
-    else g.homeScore++
-    const scores = [...g.inningScores]
-    scores[g.inning - 1] = { ...scores[g.inning - 1], [battingSide]: (scores[g.inning - 1][battingSide] || 0) + 1 }
-    g.inningScores = scores
-    // Walk-off check (home batting in bottom of last inning takes lead)
-    if (g.half === 'bottom' && g.inning >= setup.innings && g.homeScore > g.awayScore) {
-      g.done = true
-    }
-    persist(g)
-  }
-
-  function recordBattingRunnerOut() {
-    const g = { ...gs, balls: 0, strikes: 0 }
-    g.playLog = [...g.playLog, { type: 'runnerOut', inning: g.inning, half: g.half }]
-    g.outs++
-    if (g.outs >= 3) {
-      g.bases = [false, false, false]
-      g.outs = 0
-      if (g.half === 'top') {
-        if (g.inning >= setup.innings && g.homeScore > g.awayScore) {
-          g.done = true
-        } else {
-          g.half = 'bottom'
-        }
-      } else {
-        if (g.inning >= setup.innings) {
-          g.done = true
-        } else {
-          g.inning++
-          g.half = 'top'
-        }
-      }
-    }
-    persist(g)
-  }
-
-  function recordFieldingRunnerOut(fielder, assister) {
-    const g = { ...gs, balls: 0, strikes: 0 }
-    g.playLog = [...g.playLog, {
-      type: 'runnerOut',
-      fielder:  fielder  || null,
-      assister: assister || null,
-      inning: g.inning,
-      half: g.half,
-    }]
-    g.outs++
-    if (g.outs >= 3) {
-      g.bases = [false, false, false]
-      g.outs = 0
-      if (weAreHome) {
-        if (g.inning >= setup.innings && g.homeScore > g.awayScore) {
-          g.done = true
-        } else {
-          g.half = 'bottom'
-        }
-      } else {
-        if (g.inning >= setup.innings) {
-          g.done = true
-        } else {
-          g.inning++
-          g.half = 'top'
-        }
-      }
-    }
-    persist(g)
-  }
-
-  function updateLastAtBatRbi(delta) {
-    if (gs.atBats.length === 0) return
-    const newAtBats = [...gs.atBats]
-    const last = newAtBats[newAtBats.length - 1]
-    const newRbi = Math.max(0, (last.rbi || 0) + delta)
-    const runDelta = newRbi - (last.rbi || 0)
-    newAtBats[newAtBats.length - 1] = { ...last, rbi: newRbi }
-    const newGs = { ...gs, atBats: newAtBats }
-    if (runDelta !== 0) {
-      const scoringTeam = last.half === 'top' ? 'away' : 'home'
-      if (scoringTeam === 'home') newGs.homeScore = Math.max(0, newGs.homeScore + runDelta)
-      else newGs.awayScore = Math.max(0, newGs.awayScore + runDelta)
-      const scores = [...newGs.inningScores]
-      const idx = last.inning - 1
-      scores[idx] = { ...scores[idx], [scoringTeam]: Math.max(0, (scores[idx]?.[scoringTeam] || 0) + runDelta) }
-      newGs.inningScores = scores
-    }
-    setLastAction(prev => prev ? { ...prev, rbi: newRbi } : prev)
-    persist(newGs)
-  }
-
-  function toggleBase(i) {
-    const g = { ...gs }
-    const newBases = [...g.bases]
-    newBases[i] = !newBases[i]
-    g.bases = newBases
-    persist(g)
-  }
-
   function callGameEarly() {
-    if (!confirm('Call game early? The current score will be saved as the final result.')) return
-    const g = { ...gs, done: true }
-    persist(g)
+    if (confirm('Call game early? The current score will be saved as the final result.')) dispatch({ type: 'end' })
   }
 
-  function saveFielding(inningKey, assignments) {
-    const g = { ...gs, fieldingLog: { ...gs.fieldingLog, [inningKey]: assignments } }
-    persist(g)
-    setShowFielding(false)
+  function saveFielding(key, assignments) {
+    if (dispatch({ type: 'fielding', key, assignments })) setShowFielding(false)
   }
 
   const inningKey = `${gs.inning}-${gs.half}`
@@ -600,6 +227,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
           <h2 className="text-2xl font-bold mb-1">Game Over!</h2>
           <p className="text-3xl font-bold my-3">{setup.home} {gs.homeScore} – {gs.awayScore} {setup.away}</p>
         </div>
+        {history.length > 0 && <button onClick={undo} className="btn btn-ghost btn-md mb-2">Undo last action</button>}
         <button
           onClick={() => onEnd({
             ...setup, battingOrder, roster: gameRoster,

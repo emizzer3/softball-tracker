@@ -86,7 +86,7 @@ it('preserves a version 1 backup and derives season totals from historical names
     }],
   }
   importAllData(backup)
-  expect(exportAllData()).toMatchObject(backup)
+  expect(exportAllData()).toMatchObject({ ...backup, version: 2 })
   expect(computeSeasonStats()).toMatchObject([{ name: 'Alice', G: 1, HR: 1, RBI: 1, W: 1 }])
 })
 

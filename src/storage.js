@@ -1,3 +1,4 @@
+import { atomicWrite } from './persistence'
 import { FIELD_HOME } from './components/softballFieldConstants'
 
 // Keys
@@ -23,7 +24,7 @@ function get(key, fallback) {
 }
 
 function set(key, value) {
-  localStorage.setItem(key, JSON.stringify(value))
+  atomicWrite({ [key]: value })
 }
 
 // ── Roster ────────────────────────────────────────────────────
@@ -33,7 +34,7 @@ export function getRoster() { return get(K.ROSTER, DEFAULT_ROSTER) }
 export function saveRoster(roster) { set(K.ROSTER, roster) }
 
 export function addPlayer(name, type) {
-  const roster = getRoster()
+  const roster = [...getRoster()]
   const id = name.toLowerCase().replace(/\s+/g, '_') + '_' + Date.now()
   roster.push({ id, name, type, active: true })
   saveRoster(roster)
@@ -64,13 +65,13 @@ export function setDivision(name) { set(K.DIVISION, name) }
 export function getTeams() { return get(K.TEAMS, DEFAULT_TEAMS) }
 export function saveTeams(teams) { set(K.TEAMS, teams) }
 export function addTeam(name) {
-  const teams = getTeams()
+  const teams = [...getTeams()]
   if (!teams.includes(name)) teams.push(name)
   saveTeams(teams)
   return teams
 }
 export function removeTeam(name) {
-  const teams = getTeams().filter(t => t !== name)
+  const teams = [...getTeams()].filter(t => t !== name)
   saveTeams(teams)
   return teams
 }
@@ -89,14 +90,14 @@ const DEFAULT_SCHEDULE = []
 export function getSchedule() { return get(K.SCHEDULE, DEFAULT_SCHEDULE) }
 export function saveSchedule(schedule) { set(K.SCHEDULE, schedule) }
 export function addFixture(fixture) {
-  const schedule = getSchedule()
+  const schedule = [...getSchedule()]
   schedule.push({ id: Date.now().toString(), ...fixture })
   schedule.sort((a, b) => a.date.localeCompare(b.date))
   saveSchedule(schedule)
   return getSchedule()
 }
 export function removeFixture(id) {
-  const schedule = getSchedule().filter(f => f.id !== id)
+  const schedule = [...getSchedule()].filter(f => f.id !== id)
   saveSchedule(schedule)
   return schedule
 }
@@ -104,12 +105,27 @@ export function removeFixture(id) {
 // ── Games ─────────────────────────────────────────────────────
 export function getGames() { return get(K.GAMES, []) }
 
-export function saveGame(game) {
+function withGame(game) {
   const games = getGames()
   const idx = games.findIndex(g => g.id === game.id)
   if (idx >= 0) games[idx] = game
   else games.push(game)
-  set(K.GAMES, games)
+  return games
+}
+
+export function saveGame(game) { set(K.GAMES, withGame(game)) }
+
+export function finishGame(game) {
+  const current = getActiveGame()
+  if (current?.setup?.id && current.setup.id !== game.id) throw new Error('A different game is active.')
+  atomicWrite({ [K.GAMES]: withGame(game), [K.ACTIVE_GAME]: null })
+}
+
+export function beginGame(snapshot, key = 'default') {
+  if (getActiveGame()) throw new Error('Resume the existing game before starting another.')
+  const drafts = getAllSetupDrafts()
+  delete drafts[key]
+  atomicWrite({ [K.ACTIVE_GAME]: snapshot, [K_DRAFTS]: drafts })
 }
 
 export function getGame(id) {
@@ -123,7 +139,7 @@ export function deleteGame(id) {
 // ── Active game (in-progress) ─────────────────────────────────
 export function getActiveGame() { return get(K.ACTIVE_GAME, null) }
 export function setActiveGame(game) { set(K.ACTIVE_GAME, game) }
-export function clearActiveGame() { localStorage.removeItem(K.ACTIVE_GAME) }
+export function clearActiveGame() { set(K.ACTIVE_GAME, null) }
 
 // ── Setup drafts (per-fixture; survive navigation; multiple may co-exist) ─
 const K_DRAFTS = 'sft_setup_drafts'
@@ -147,36 +163,7 @@ export function clearSetupDraft(key = 'default') {
 export function hasSetupDraft(key) { return !!getSetupDraft(key) }
 
 // ── Backup / Restore ──────────────────────────────────────────
-export function exportAllData() {
-  return {
-    version: 1,
-    exportedAt: new Date().toISOString(),
-    roster:      getRoster(),
-    games:       getGames(),
-    division:    getDivision(),
-    teams:       getTeams(),
-    tournaments: getTournaments(),
-    schedule:    getSchedule(),
-    teamConfig:  getTeamConfig(),
-  }
-}
-
-export function importAllData(data) {
-  if (!data?.version || !Array.isArray(data.roster)) {
-    throw new Error('Invalid backup file — not a Softball Tracker export')
-  }
-  saveRoster(data.roster)
-  set(K.GAMES,       data.games       || [])
-  setDivision(       data.division    || '')
-  saveTeams(         data.teams       || DEFAULT_TEAMS)
-  set(K.TOURNAMENTS, data.tournaments || [])
-  if (data.schedule) saveSchedule(data.schedule)
-  if (data.teamConfig) {
-    // Preserve teamId/shortId from current install — backup files predate cloud sync
-    const existing = getTeamConfig()
-    setTeamConfig({ ...data.teamConfig, teamId: existing?.teamId, shortId: existing?.shortId })
-  }
-}
+export { exportAllData, importAllData } from './backup'
 
 // ── Season stats (derived, not stored — computed from games) ──
 export function computeSeasonStats(gamesInput) {
@@ -509,7 +496,7 @@ export function computeOptimalBattingOrder(players, gamesInput) {
 
 // ── BBH vs SBH aggregate batting stats ───────────────────────────────────
 export function computeGroupStats() {
-  const roster = getRoster()
+  const roster = [...getRoster()]
   const typeMap = Object.fromEntries(roster.map(p => [p.name, p.type]))  // name → 'BBH'|'SBH'
   const season = computeSeasonStats()  // already computed; reuse
 
@@ -646,7 +633,7 @@ export function computePlayerCard(playerName, gamesInput) {
   const games = gamesInput || getGames()
   const seasonStats = computeSeasonStats(games)
   const player = seasonStats.find(s => s.name === playerName)
-  const roster = getRoster()
+  const roster = [...getRoster()]
   const type = roster.find(p => p.name === playerName)?.type
 
   const G     = player?.G || 0

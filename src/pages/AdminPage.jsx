@@ -1,3 +1,4 @@
+import { previewImport, hasRollback, rollbackImport } from '../backup'
 import { useState, useRef } from 'react'
 import { Lock, Plus, Trash2, ToggleLeft, ToggleRight, KeyRound, ChevronLeft, Trophy, Download, Upload, CalendarDays } from 'lucide-react'
 import { getRoster, addPlayer, updatePlayer, removePlayer, checkPin, setPin, getDivision, setDivision, getTeams, addTeam, removeTeam, exportAllData, importAllData, getSchedule, addFixture, removeFixture, getTeamConfig } from '../storage'
@@ -368,7 +369,17 @@ function BackupSection() {
   const fileInputRef = useRef(null)
   const [importMsg, setImportMsg] = useState(null)
 
+  const [preview, setPreview] = useState(null)
+
   function handleExport() {
+    try {
+      downloadBackup()
+    } catch {
+      setImportMsg({ ok: false, text: 'Unable to export local data. Check device storage.' })
+    }
+  }
+
+  function downloadBackup() {
     const data = exportAllData()
     const date = new Date().toISOString().slice(0, 10)
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
@@ -384,29 +395,38 @@ function BackupSection() {
     const file = e.target.files?.[0]
     if (!file) return
     const reader = new FileReader()
-    reader.onload = async (ev) => {
+    setPreview(null)
+    setImportMsg(null)
+    reader.onerror = () => setImportMsg({ ok: false, text: 'Could not read file' })
+    reader.onload = ev => {
       try {
         const data = JSON.parse(ev.target.result)
-        if (!confirm(`This will overwrite your current roster, games, and league settings with the backup from ${data.exportedAt?.slice(0,10) || 'unknown date'}. Continue?`)) return
-        importAllData(data)
-        setImportMsg({ ok: true, text: 'Syncing to cloud…' })
-        // Wait for all keys to push to Supabase before telling user to reload
-        await Promise.all(['sft_roster','sft_games','sft_division','sft_teams','sft_tournaments','sft_schedule'].map(k => pushKey(k).catch(console.warn)))
-        setImportMsg({ ok: true, text: 'Restored successfully — reload to see changes' })
+        setPreview({ data, ...previewImport(data) })
       } catch (err) {
-        setImportMsg({ ok: false, text: err.message || 'Failed to read backup file' })
+        setImportMsg({ ok: false, text: err.message })
       }
     }
     reader.readAsText(file)
     e.target.value = ''
   }
 
+  function restore(undo) {
+    if (undo && !confirm('Replace all changes since the restore with your previous local backup?')) return
+    try {
+      if (undo) rollbackImport()
+      else importAllData(preview.data)
+      window.location.reload()
+    } catch (err) {
+      setImportMsg({ ok: false, text: err.message })
+    }
+  }
+
   return (
     <div className="card mb-4">
       <h3 className="font-semibold mb-3 flex items-center gap-2"><Download size={18} /> Backup &amp; Restore</h3>
       <p className="text-xs text-gray-500 mb-3">
-        Export saves your roster, all games, and league settings as a JSON file.
-        Store it in iCloud, email it to yourself, or use it to move data to another device.
+        Save your roster, games, active play, drafts and league settings as JSON.
+        Keep this file private. PIN and pending sync requests are excluded.
       </p>
       <div className="flex gap-2 mb-3">
         <button onClick={handleExport} className="btn btn-primary btn-sm flex-1 gap-1">
@@ -423,6 +443,21 @@ function BackupSection() {
         className="hidden"
         onChange={handleImportFile}
       />
+      {preview && (
+        <div className="p-3 mb-3 rounded-lg bg-amber-50 text-sm" role="status">
+          <p className="font-semibold">{preview.team} · Backup v{preview.data.version}</p>
+          <p>{preview.players} players · {preview.games} games</p>
+          <p>{preview.drafts === null ? 'Existing drafts retained' : preview.drafts + ' drafts'}
+            {preview.active && ' · Includes an active game'}</p>
+          <p className="my-2">Check the team first. Restoring replaces included data and the previous undo copy.
+            Connected teams will sync these changes. Your team identity and PIN stay unchanged.</p>
+          <button className="btn btn-primary btn-sm" onClick={() => restore(false)}>Replace and reload</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => setPreview(null)}>Cancel</button>
+        </div>
+      )}
+      {hasRollback() && (
+        <button className="btn btn-ghost btn-sm mb-2" onClick={() => restore(true)}>Undo last restore</button>
+      )}
       {importMsg && (
         <p className={`text-sm ${importMsg.ok ? 'text-green-600' : 'text-red-600'}`}>
           {importMsg.ok ? '✅' : '⚠️'} {importMsg.text}

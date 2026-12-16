@@ -205,7 +205,6 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
       setOrderErr(error)
       return
     }
-    clearSetupDraft(draftKey)
     const rosterFull = [...getRoster(), ...ringers]
     const gameRoster = order.map(name => rosterFull.find(p => p.name === name)).filter(Boolean)
     const playerPositions = Object.fromEntries(

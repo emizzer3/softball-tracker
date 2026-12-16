@@ -92,14 +92,14 @@ describe('pushKey', () => {
     localStorage.setItem('sft_team', JSON.stringify({ teamId: 'uuid-abc' }))
     localStorage.setItem('sft_roster', JSON.stringify([{ id: '1', name: 'Alice' }]))
     mockFrom.mockReturnValue({ upsert: mockUpsert })
-    mockUpsert.mockResolvedValue({ error: null })
+    mockUpsert.mockReturnValue({ select: async () => ({ data: [{ updated_at: 'v1' }] }) })
 
     await pushKey('sft_roster')
 
     expect(mockFrom).toHaveBeenCalledWith('team_data')
     expect(mockUpsert).toHaveBeenCalledWith(
-      { team_id: 'uuid-abc', key: 'roster', value: [{ id: '1', name: 'Alice' }] },
-      { onConflict: 'team_id,key' }
+      { team_id: 'uuid-abc', key: 'roster', value: [{ id: '1', name: 'Alice' }], updated_at: expect.any(String) },
+      { onConflict: 'team_id,key', ignoreDuplicates: true }
     )
   })
 

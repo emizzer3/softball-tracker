@@ -36,7 +36,7 @@ describe('offline queue', () => {
     vi.stubGlobal('navigator', { onLine: false })
     const mockClientOffline = {
       from: vi.fn().mockReturnValue({
-        upsert: vi.fn().mockResolvedValue({ error: { message: 'Network error' } }),
+        upsert: () => ({ select: async () => ({ error: { message: 'Network error' } }) }),
       }),
     }
     _setClientForTesting(mockClientOffline)
@@ -47,20 +47,20 @@ describe('offline queue', () => {
     vi.unstubAllGlobals()
   })
 
-  it('pushKey does NOT enqueue when device is online and push fails (server error)', async () => {
+  it('pushKey retains changes when device is online and push fails (server error)', async () => {
     localStorage.setItem('sft_team', JSON.stringify({ teamId: 'team-abc', shortId: 'REN-1234', setupComplete: true }))
     localStorage.setItem('sft_games', JSON.stringify([]))
 
     vi.stubGlobal('navigator', { onLine: true })
     const mockClientOnline = {
       from: vi.fn().mockReturnValue({
-        upsert: vi.fn().mockResolvedValue({ error: { message: 'Server error' } }),
+        upsert: () => ({ select: async () => ({ error: { message: 'Server error' } }) }),
       }),
     }
     _setClientForTesting(mockClientOnline)
 
     await pushKey('sft_games')
-    expect(getQueue()).toEqual([])
+    expect(getQueue()).toEqual(['sft_games'])
 
     vi.unstubAllGlobals()
   })
@@ -73,7 +73,7 @@ describe('offline queue', () => {
 
     const mockClientFlush = {
       from: vi.fn().mockReturnValue({
-        upsert: vi.fn().mockResolvedValue({ error: null }),
+        upsert: () => ({ select: async () => ({ data: [{ updated_at: 'v1' }] }) }),
       }),
     }
     _setClientForTesting(mockClientFlush)
@@ -90,7 +90,7 @@ describe('offline queue', () => {
   it('flushQueue is a no-op when queue is empty', async () => {
     const mockClientEmpty = {
       from: vi.fn().mockReturnValue({
-        upsert: vi.fn().mockResolvedValue({ error: null }),
+        upsert: () => ({ select: async () => ({ data: [{ updated_at: 'v1' }] }) }),
       }),
     }
     _setClientForTesting(mockClientEmpty)
@@ -106,7 +106,7 @@ describe('offline queue', () => {
 
     const mockClientSuccess = {
       from: vi.fn().mockReturnValue({
-        upsert: vi.fn().mockResolvedValue({ error: null }),
+        upsert: () => ({ select: async () => ({ data: [{ updated_at: 'v1' }] }) }),
       }),
     }
     _setClientForTesting(mockClientSuccess)

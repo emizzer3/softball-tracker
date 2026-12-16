@@ -1,3 +1,5 @@
+import { createActiveGame } from './scoring'
+import { getQueue, getConflicts } from './outbox'
 import { useState, useEffect } from 'react'
 import AdminPage from './pages/AdminPage'
 import GameSetupPage from './pages/GameSetupPage'
@@ -8,8 +10,8 @@ import SeasonStatsPage from './pages/SeasonStatsPage'
 import OnboardingPage from './pages/OnboardingPage'
 import CloudConnectPage from './pages/CloudConnectPage'
 import ViewerPage from './pages/ViewerPage'
-import { saveGame, getActiveGame, clearActiveGame, getSchedule, saveSetupDraft, getSetupDraft, getAllSetupDrafts, getTeamConfig, setTeamConfig, getDivision } from './storage'
-import { pushKey, pullAllData, flushQueue, loadViewerData } from './sync'
+import { beginGame, getActiveGame, finishGame, getSchedule, saveSetupDraft, getSetupDraft, getAllSetupDrafts, getTeamConfig, setTeamConfig, getDivision } from './storage'
+import { pullAllData, flushQueue, loadViewerData } from './sync'
 import { Settings, Plus, BarChart2, CalendarDays, ChevronRight } from 'lucide-react'
 
 const P = { HOME: 'home', ADMIN: 'admin', SETUP: 'setup', TRACKER: 'tracker', SCORESHEET: 'scoresheet', SUMMARY: 'summary', SEASON: 'season' }
@@ -150,31 +152,57 @@ export default function App() {
     return !!getTeamConfig()?.teamId || !!getActiveGame()
   })
 
-  // Pull latest data from Supabase on mount (background, no reload).
-  // Keeps local cache fresh across devices. Safe for Phase 2 because only one manager
-  // writes at a time — no concurrent-edit conflicts. Phase 3 adds a write queue.
-  useEffect(() => {
-    const teamId = getTeamConfig()?.teamId
-    if (teamId && teamId !== 'local') {
-      pullAllData(teamId).catch(console.warn)
-    }
-  }, [])
-
   const [isOnline, setIsOnline] = useState(() => navigator.onLine)
-
+  const [syncNotice, setSyncNotice] = useState('')
+  const [saveError, setSaveError] = useState('')
+  const teamId = getTeamConfig()?.teamId
   useEffect(() => {
-    function handleOnline() {
-      setIsOnline(true)
-      flushQueue().catch(console.warn)
+    let disposed = false
+    let timer
+    const cloud = teamId && teamId !== 'local'
+    function status() {
+      if (disposed) return
+      const conflicts = getConflicts(teamId)
+      const count = getQueue(teamId).length
+      setSyncNotice(conflicts.length
+        ? 'Cloud conflict. Local changes kept. Export a backup before switching teams.'
+        : count ? 'Saved on this device. Cloud update pending.' : '')
     }
-    function handleOffline() { setIsOnline(false) }
-    window.addEventListener('online', handleOnline)
-    window.addEventListener('offline', handleOffline)
+    async function retry(refresh) {
+      try {
+        if (refresh && cloud) await pullAllData(teamId)
+        if (!disposed) await flushQueue()
+        status()
+      } catch {
+        if (!disposed) setSyncNotice('Cloud unavailable. Check your connection and retry.')
+      }
+    }
+    function pending() {
+      status()
+      clearTimeout(timer)
+      if (navigator.onLine) timer = setTimeout(() => retry(false), 500)
+    }
+    function online() { setIsOnline(true); retry(true) }
+    function offline() { setIsOnline(false) }
+    function failed() { setSaveError('Save failed. Check available space before retrying.') }
+    if (cloud && navigator.onLine) retry(true)
+    const interval = cloud && setInterval(() => {
+      if (navigator.onLine && getQueue(teamId).length) retry(true)
+    }, 60000)
+    window.addEventListener('softball-pending', pending)
+    window.addEventListener('softball-save-failed', failed)
+    window.addEventListener('online', online)
+    window.addEventListener('offline', offline)
     return () => {
-      window.removeEventListener('online', handleOnline)
-      window.removeEventListener('offline', handleOffline)
+      disposed = true
+      clearTimeout(timer)
+      clearInterval(interval)
+      window.removeEventListener('softball-pending', pending)
+      window.removeEventListener('softball-save-failed', failed)
+      window.removeEventListener('online', online)
+      window.removeEventListener('offline', offline)
     }
-  }, [])
+  }, [teamId])
 
   const [page, setPage] = useState(P.HOME)
   const [currentSetup, setCurrentSetup] = useState(null)
@@ -342,8 +370,14 @@ export default function App() {
   }
 
   function handleGameStart(setup) {
+    if (getActiveGame()) {
+      setSaveError('Resume the game already in progress before starting another.')
+      return
+    }
+    const snapshot = createActiveGame(setup)
+    try { beginGame(snapshot, draftKey) } catch { return }
     setCurrentSetup(setup)
-    setSavedState(null)
+    setSavedState(snapshot)
     setPage(P.TRACKER)
   }
 
@@ -354,9 +388,12 @@ export default function App() {
     const theirScore = weAreHome !== false ? awayScore : homeScore
     const result = ourScore > theirScore ? 'W' : ourScore < theirScore ? 'L' : 'D'
     const gameWithResult = { ...completedGame, result }
-    saveGame(gameWithResult)
-    pushKey('sft_games').catch(console.warn)
-    clearActiveGame()
+    try {
+      finishGame(gameWithResult)
+    } catch {
+      setSaveError('Game could not be finalised. Keep this screen open and retry.')
+      return
+    }
     setFinishedGame(gameWithResult)
     setCurrentSetup(null)
     setPage(P.SCORESHEET)
@@ -386,8 +423,14 @@ export default function App() {
 
   return (
     <>
+      {saveError && <div role="alert" className="bg-red-100 text-red-900 p-2">
+        {saveError} <button className="underline" onClick={() => setSaveError('')}>Dismiss</button>
+      </div>}
+      {isOnline && syncNotice && <div role="status" className="bg-amber-100 text-amber-950 p-2 text-sm">
+        {syncNotice}
+      </div>}
       {!isOnline && (
-        <div className="fixed top-0 left-0 right-0 z-50 bg-amber-500 text-white text-xs text-center py-1 font-semibold">
+        <div className="bg-amber-100 text-amber-950 text-xs text-center py-1 font-semibold">
           Offline — cloud sync unavailable
         </div>
       )}
