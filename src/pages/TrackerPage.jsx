@@ -8,6 +8,7 @@ import LastPlayCard from '../components/LastPlayCard'
 import OutcomeGuideSheet from '../components/OutcomeGuideSheet'
 import FieldingModal from '../components/FieldingModal'
 import HitLocationModal from '../components/HitLocationModal'
+import { validateOrder } from '../battingOrder'
 import { setActiveGame, getRoster } from '../storage'
 
 const POSITIONS = ['P','C','1B','2B','3B','SS','LF','LC','RC','RF','EF']
@@ -93,7 +94,12 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
 
   const batter = battingOrder[gs.batterIndex % battingOrder.length]
   const batterPosition = setup.playerPositions?.[batter]
-  const batterType = setup.roster.find(p => p.name === batter)?.type
+  // Preserve the type used during this game even if the team roster changes.
+  const teamRoster = getRoster()
+  const gameRoster = [...setup.roster, ...(gs.substitutes || [])]
+  const playerTypes = Object.fromEntries([...teamRoster, ...gameRoster].map(p => [p.name, p.type]))
+  const orderError = validateOrder(battingOrder, playerTypes)
+  const batterType = playerTypes[batter]
   // When the opponent is batting, `batter` above is just our own upcoming hitter
   // (batting order doesn't advance for opponent at-bats) — use the opponent's
   // team name instead for anything display/log related.
@@ -108,7 +114,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
       setGs(newGs)
       return
     }
-    const newHistory   = [...history, gs].slice(-HISTORY_LIMIT)
+    const newHistory   = [...history, { ...gs, orderSnapshot: battingOrder }].slice(-HISTORY_LIMIT)
     const newRedoStack = []
     setHistory(newHistory)
     setRedoStack(newRedoStack)
@@ -118,24 +124,26 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
 
   function undo() {
     if (history.length === 0) return
-    const prev = history[history.length - 1]
+    const { orderSnapshot = battingOrder, ...prev } = history[history.length - 1]
     const newHistory   = history.slice(0, -1)
-    const newRedoStack = [...redoStack, gs].slice(-HISTORY_LIMIT)
+    const newRedoStack = [...redoStack, { ...gs, orderSnapshot: battingOrder }].slice(-HISTORY_LIMIT)
     setHistory(newHistory)
     setRedoStack(newRedoStack)
-    setActiveGame({ setup, gameState: prev, battingOrder, history: newHistory, redoStack: newRedoStack })
+    setActiveGame({ setup, gameState: prev, battingOrder: orderSnapshot, history: newHistory, redoStack: newRedoStack })
+    setBattingOrder(orderSnapshot)
     setGs(prev)
     setLastAction(null)
   }
 
   function redo() {
     if (redoStack.length === 0) return
-    const next = redoStack[redoStack.length - 1]
+    const { orderSnapshot = battingOrder, ...next } = redoStack[redoStack.length - 1]
     const newRedoStack = redoStack.slice(0, -1)
-    const newHistory   = [...history, gs].slice(-HISTORY_LIMIT)
+    const newHistory   = [...history, { ...gs, orderSnapshot: battingOrder }].slice(-HISTORY_LIMIT)
     setHistory(newHistory)
     setRedoStack(newRedoStack)
-    setActiveGame({ setup, gameState: next, battingOrder, history: newHistory, redoStack: newRedoStack })
+    setActiveGame({ setup, gameState: next, battingOrder: orderSnapshot, history: newHistory, redoStack: newRedoStack })
+    setBattingOrder(orderSnapshot)
     setGs(next)
     setLastAction(null)
   }
@@ -393,14 +401,22 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
   }
 
   function doSub() {
-    if (!subFrom || !subTo || subFrom === subTo) return
+    if (!subFrom || !subTo || subFrom === subTo || typeMismatch) return
+    const incoming = benchPlayers.find(p => p.name === subTo)
+    if (!incoming || !battingOrder.includes(subFrom)) return
     const newOrder = battingOrder.map(n => n === subFrom ? subTo : n)
     const g = {
       ...gs,
+      substitutes: gameRoster.some(p => p.name === subTo)
+        ? gs.substitutes || []
+        : [...(gs.substitutes || []), incoming],
       playLog: [...gs.playLog, { type: 'sub', out: subFrom, in: subTo, inning: gs.inning, half: gs.half }],
     }
     // Persist directly with new battingOrder (can't use persist() as it captures old battingOrder)
-    setActiveGame({ setup, gameState: g, battingOrder: newOrder })
+    const newHistory = [...history, { ...gs, orderSnapshot: battingOrder }].slice(-HISTORY_LIMIT)
+    setActiveGame({ setup, gameState: g, battingOrder: newOrder, history: newHistory, redoStack: [] })
+    setHistory(newHistory)
+    setRedoStack([])
     setGs(g)
     setBattingOrder(newOrder)
     setShowSub(false)
@@ -568,14 +584,13 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
   const fieldingAssignments = gs.fieldingLog[inningKey] || {}
 
   // Full active roster for sub "player in" dropdown (supports late arrivals)
-  const allActivePlayers = getRoster().filter(p => p.active)
+  const allActivePlayers = teamRoster.filter(p => p.active)
   const benchPlayers = allActivePlayers.filter(p => !battingOrder.includes(p.name))
 
   // BBH/SBH type mismatch check for sub
-  const allPlayerTypes = [...setup.roster, ...allActivePlayers]
-  const subFromType = allPlayerTypes.find(p => p.name === subFrom)?.type
-  const subToType   = allActivePlayers.find(p => p.name === subTo)?.type
-  const typeMismatch = subFrom && subTo && subFromType && subToType && subFromType !== subToType
+  const typeMismatch = subFrom && subTo && validateOrder(
+    battingOrder.map(name => name === subFrom ? subTo : name), playerTypes
+  )
 
   if (gs.done) {
     return (
@@ -587,7 +602,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
         </div>
         <button
           onClick={() => onEnd({
-            ...setup, battingOrder,
+            ...setup, battingOrder, roster: gameRoster,
             atBats: gs.atBats,
             playLog: gs.playLog,
             fieldingLog: gs.fieldingLog,
@@ -613,6 +628,10 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
         </button>
       )}
 
+      {orderError && <p role="alert" className="p-3 text-red-800">
+        Scoring paused. {orderError}. Use Substitution to correct the lineup.
+      </p>}
+      <fieldset disabled={!!orderError} className="min-w-0">
       {/* Mode banner — makes it unmistakably clear who is batting */}
       <div className={`rounded-lg p-2 mb-3 text-center border ${
         isOurBatting
@@ -790,8 +809,8 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
           {(() => {
             const onDeck = battingOrder[(gs.batterIndex + 1) % battingOrder.length]
             const inHole = battingOrder[(gs.batterIndex + 2) % battingOrder.length]
-            const onDeckType = setup.roster.find(p => p.name === onDeck)?.type
-            const inHoleType = setup.roster.find(p => p.name === inHole)?.type
+            const onDeckType = playerTypes[onDeck]
+            const inHoleType = playerTypes[inHole]
             return (
               <div className="card mb-3 text-center">
                 <p className="text-xs text-gray-500 font-semibold uppercase tracking-wide">Now Batting</p>
@@ -861,6 +880,8 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
           </div>
         </details>
       )}
+
+      </fieldset>
 
       {/* Secondary actions */}
       <div className="grid grid-cols-2 gap-2 mb-3">
@@ -1018,7 +1039,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
                 <select className="input" value={subFrom} onChange={e => setSubFrom(e.target.value)}>
                   <option value="">Select…</option>
                   {battingOrder.map(n => {
-                    const t = allActivePlayers.find(p => p.name === n)?.type || setup.roster.find(p => p.name === n)?.type
+                    const t = playerTypes[n]
                     return <option key={n} value={n}>{n}{t ? ` (${t})` : ''}</option>
                   })}
                 </select>
@@ -1036,15 +1057,15 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
                 <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg p-2 text-xs text-amber-800">
                   <AlertTriangle size={14} className="text-amber-500 shrink-0 mt-0.5" />
                   <span>
-                    <strong>Type mismatch:</strong> {subFrom} is {subFromType} but {subTo} is {subToType}.
-                    This may break BBH/SBH batting order alternation. Proceed if intentional.
+                    <strong>Invalid lineup.</strong> {typeMismatch}.
+                    Choose a replacement that preserves strict BBH/SBH alternation.
                   </span>
                 </div>
               )}
             </div>
             <div className="flex gap-2 mt-4">
               <button onClick={() => { setShowSub(false); setSubFrom(''); setSubTo('') }} className="btn btn-ghost btn-md flex-1">Cancel</button>
-              <button onClick={doSub} className="btn btn-warning btn-md flex-1" disabled={!subFrom || !subTo || subFrom === subTo}>Confirm Sub</button>
+              <button onClick={doSub} className="btn btn-warning btn-md flex-1" disabled={!subFrom || !subTo || subFrom === subTo || typeMismatch}>Confirm Sub</button>
             </div>
           </div>
         </div>

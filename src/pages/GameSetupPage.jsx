@@ -22,21 +22,10 @@ function Step({ n, done, label, children }) {
   )
 }
 
-const GAME_TYPES = ['Friendly','League','Tournament']
-export const POSITIONS = ['P','C','1B','2B','3B','SS','LF','LC','RC','RF','EF']
+import { validateOrder } from '../battingOrder'
 
-function validateOrder(order, rosterMap) {
-  if (order.length < 2) return null
-  // Check every consecutive pair including the wrap-around (last → first)
-  for (let i = 0; i < order.length; i++) {
-    const curr = rosterMap[order[i]]
-    const next = rosterMap[order[(i + 1) % order.length]]
-    if (curr && next && curr === next) {
-      return `${order[i]} and ${order[(i + 1) % order.length]} are both ${curr} — must alternate BBH/SBH`
-    }
-  }
-  return null
-}
+const GAME_TYPES = ['Friendly','League','Tournament']
+const POSITIONS = ['P','C','1B','2B','3B','SS','LF','LC','RC','RF','EF']
 
 export default function GameSetupPage({ draftKey = 'default', onStart, onBack }) {
   const roster = useMemo(() => getRoster().filter(p => p.active), [])
@@ -99,7 +88,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
       fixtureId: draft?.fixtureId,
       opponentLabel: draft?.opponentLabel,
     })
-  }, [draftKey, date, gameType, weAreHome, oppTeam, oppOther, oppFree,
+  }, [draftKey, draft?.fixtureId, draft?.opponentLabel, date, gameType, weAreHome, oppTeam, oppOther, oppFree,
       tournamentName, pitch, innings, detailsOk,
       selected, ringers, playersOk, order, orderOk,
       dhBBH, dhSBH, fieldingLineup, fieldingOk])
@@ -210,6 +199,12 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
   function confirmFielding() { setFieldingOk(true) }
 
   function startGame() {
+    const error = validateOrder(order, rosterMap)
+    if (error) {
+      setOrderOk(false)
+      setOrderErr(error)
+      return
+    }
     clearSetupDraft(draftKey)
     const rosterFull = [...getRoster(), ...ringers]
     const gameRoster = order.map(name => rosterFull.find(p => p.name === name)).filter(Boolean)

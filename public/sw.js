@@ -1,54 +1,28 @@
-const CACHE = 'softball-v2'
+// Production builds inject the complete asset list and a release-specific cache name.
+const CACHE = 'softball-shell-dev'
+const ASSETS = []
+const root = self.registration.scope
 
-self.addEventListener('install', e => {
-  e.waitUntil(
-    caches.open(CACHE).then(cache =>
-      cache.addAll([
-        '/softball-tracker/',
-        '/softball-tracker/index.html',
-      ])
-    )
-  )
-  self.skipWaiting()
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll([root, ...ASSETS])))
 })
 
-self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
-    )
-  )
-  self.clients.claim()
+// Wait until the previous app's tabs close before retiring its files.
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys()
+    await Promise.all(keys.filter(key => key !== CACHE &&
+      (key.startsWith('softball-shell-') || key === 'softball-v2')).map(key => caches.delete(key)))
+    await self.clients.claim()
+  })())
 })
 
-self.addEventListener('fetch', e => {
-  if (!e.request.url.startsWith(self.location.origin)) return
-
-  // The HTML shell references content-hashed asset filenames that change on every
-  // deploy, and old hashes are deleted from the server (deploy replaces dist wholesale).
-  // A stale cached shell would point at 404s, so navigations must go network-first.
-  if (e.request.mode === 'navigate') {
-    e.respondWith(
-      fetch(e.request)
-        .then(res => {
-          const clone = res.clone()
-          caches.open(CACHE).then(cache => cache.put(e.request, clone))
-          return res
-        })
-        .catch(() => caches.match(e.request))
-    )
-    return
-  }
-
-  // Static assets are content-hashed and immutable once fetched, so cache-first is safe.
-  e.respondWith(
-    caches.match(e.request).then(cached => {
-      const network = fetch(e.request).then(res => {
-        const clone = res.clone()
-        caches.open(CACHE).then(cache => cache.put(e.request, clone))
-        return res
-      })
-      return cached || network
-    })
-  )
+self.addEventListener('fetch', event => {
+  const request = event.request
+  if (request.method !== 'GET' || !request.url.startsWith(root)) return
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE)
+    const cached = await cache.match(request.mode === 'navigate' ? root : request.url)
+    return cached || fetch(request)
+  })())
 })

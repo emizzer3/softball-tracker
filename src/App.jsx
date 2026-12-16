@@ -388,7 +388,7 @@ export default function App() {
     <>
       {!isOnline && (
         <div className="fixed top-0 left-0 right-0 z-50 bg-amber-500 text-white text-xs text-center py-1 font-semibold">
-          Offline — changes will sync when reconnected
+          Offline — cloud sync unavailable
         </div>
       )}
       {page === P.HOME       && <HomePage onNav={handleNav} onFixtureClick={handleFixtureSetup} />}

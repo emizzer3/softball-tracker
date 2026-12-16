@@ -73,7 +73,7 @@ describe('generateShortId', () => {
 
 // Re-import the functions added in this task
 // (dynamic import at top of file already covers the whole module)
-const { pushKey, pushAllLocalData, createTeam } = await import('../sync.js')
+const { pushKey, createTeam } = await import('../sync.js')
 
 describe('pushKey', () => {
   it('does nothing when teamId is "local"', async () => {

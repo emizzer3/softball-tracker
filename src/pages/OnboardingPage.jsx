@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { setTeamConfig, setPin, setDivision } from '../storage'
+import { setTeamConfig, setPin } from '../storage'
 
 export default function OnboardingPage({ onComplete }) {
   const [teamName, setTeamName] = useState('')

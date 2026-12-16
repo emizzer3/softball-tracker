@@ -44,8 +44,14 @@ export default function CloudConnectPage({ onComplete, joinShortId = null }) {
   }
 
   useEffect(() => {
-    if (joinShortId) runLookup(joinShortId)
-  }, [joinShortId])
+    if (!joinShortId || linkDismissed) return
+    let cancelled = false
+    lookupTeamByShortId(joinShortId.trim()).then(
+      team => { if (!cancelled) setFoundTeam(team) },
+      err => { if (!cancelled) setJoinError(err.message) }
+    )
+    return () => { cancelled = true }
+  }, [joinShortId, linkDismissed])
 
   function handleSkip() {
     setTeamConfig({ ...(config || {}), teamId: 'local' })

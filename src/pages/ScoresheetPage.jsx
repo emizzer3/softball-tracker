@@ -55,7 +55,7 @@ function SprayChart({ atBats, highlightBatter }) {
 
 // Outcome codes → how many bases the batter reached (for diamond fill)
 const BASES_REACHED = { '1B': 1, '2B': 2, '3B': 3, 'HR': 4, 'BB': 1, 'HBP': 1, 'E': 1, 'FC': 1 }
-const OUT_CODES = new Set(['K','F','G','SAC'])
+
 
 // Colours for outcome labels on the scoresheet
 const CODE_COLOR = {
@@ -68,7 +68,6 @@ const CODE_COLOR = {
 // Small SVG diamond showing which bases were reached
 function DiamondCell({ outcome, rbi }) {
   const bases = BASES_REACHED[outcome] || 0
-  const isOut = OUT_CODES.has(outcome)
   const s = 36
   const cx = s / 2, cy = s / 2, r = s * 0.38
   const pts = {
@@ -152,6 +151,7 @@ function formatShareText(game) {
 }
 
 export default function ScoresheetPage({ game, onHome, onSummary }) {
+  const [activeBatter, setActiveBatter] = useState(null)
   const { atBats = [], battingOrder = [], innings, home, away, homeScore, awayScore, inningScores = [], date, gameType, tournamentName } = game
 
   const [copied, setCopied] = useState(false)
@@ -325,7 +325,6 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
 
       {/* Spray chart */}
       {atBats.some(ab => ab.hitLocation) && (() => {
-        const [activeBatter, setActiveBatter] = useState(null)
         const battersWithLocs = [...new Set(atBats.filter(ab => ab.hitLocation).map(ab => ab.batter))]
         return (
           <div className="card p-3 mb-4 no-print">
