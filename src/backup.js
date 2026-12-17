@@ -29,6 +29,9 @@ export function exportAllData() {
   return data
 }
 
+const credit = name => name === null || text(name)
+const validPlay = play => object(play) && (play.scorers === undefined || list(play.scorers, credit))
+
 function validateActive(active, roster) {
   const setup = active?.setup
   const order = active?.battingOrder ?? setup?.battingOrder
@@ -39,7 +42,8 @@ function validateActive(active, roster) {
   for (const state of [active.gameState, ...(active.history ?? []), ...(active.redoStack ?? [])]) {
     const lineup = state === active.gameState ? order : state.orderSnapshot ?? order
     if (!list(lineup, text) || !list(state?.bases, v => typeof v === 'boolean') || state.bases.length !== 3 ||
-        !list(state.atBats, object) || !list(state.playLog, object) || !list(state.substitutes ?? [], player) ||
+        (state.runners !== undefined && (!list(state.runners, credit) || state.runners.length !== 3)) ||
+        !list(state.atBats, validPlay) || !list(state.playLog, object) || !list(state.substitutes ?? [], player) ||
         !list(state.inningScores, object) || !Number.isInteger(state.batterIndex) ||
         !['top', 'bottom'].includes(state.half) || !Number.isInteger(state.inning)) {
       throw new Error('Invalid active game or scoring history')
@@ -54,7 +58,7 @@ function validateActive(active, roster) {
 function prepare(data, rollback = false) {
   if (![1, 2].includes(data?.version)) throw new Error('Unsupported backup version')
   if (!records(data.roster, player) || !records(data.games, game =>
-    text(game.date) && list(game.atBats, object) && list(game.playLog ?? [], object)) ||
+    text(game.date) && list(game.atBats, validPlay) && list(game.playLog ?? [], object)) ||
     (data.teamConfig != null && !object(data.teamConfig))) {
     throw new Error('Invalid roster, games or team details. Check for duplicate IDs.')
   }

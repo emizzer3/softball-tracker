@@ -1,3 +1,4 @@
+import { runSummary } from './runs'
 import { atomicWrite } from './persistence'
 import { FIELD_HOME, infieldHit } from './components/softballFieldConstants'
 
@@ -168,7 +169,7 @@ export { exportAllData, importAllData } from './backup'
 // ── Season stats (derived, not stored — computed from games) ──
 export function computeSeasonStats(gamesInput) {
   const games = gamesInput || getGames()
-  const stats = {}
+  const stats = Object.create(null)
 
   function ensure(name) {
     if (!stats[name]) {
@@ -202,13 +203,22 @@ export function computeSeasonStats(gamesInput) {
       if (outcome === 'BB')  s.BB++
       if (outcome === 'K')   s.K++
       s.RBI += (ab.rbi || 0)
-      if (outcome === 'HR') s.R++
+
       if (ab.finalBalls != null && ab.finalStrikes != null) {
         const pitches = ab.finalBalls + ab.finalStrikes + 1
         s.pitchPA++
         s.totalPitches += pitches
         if (pitches >= 4) s.deepCounts++
       }
+    }
+
+    const runs = runSummary(game)
+    for (const [name, count] of runs.counts) {
+      const player = ensure(name)
+      player.R += count
+      player.estimatedRuns = (player.estimatedRuns || 0) + (runs.estimates.get(name) || 0)
+      player.G.add(game.id)
+      playersThisGame.add(name)
     }
 
     // W/L/D credited once per player per game (not once per at-bat)
@@ -221,7 +231,7 @@ export function computeSeasonStats(gamesInput) {
 
     // runs, putouts, assists, errors from play log
     for (const play of (game.playLog || [])) {
-      if (play.type === 'run'    && play.player)   ensure(play.player).R++
+
       if (play.type === 'error'  && play.fielder)  ensure(play.fielder).E++
       if (play.type === 'putout' || play.type === 'runnerOut') {
         if (play.fielder)  ensure(play.fielder).PO++
@@ -259,7 +269,9 @@ export function computePlayerGameLog(playerName, gamesInput) {
 
   for (const game of games) {
     const abs = (game.atBats || []).filter(ab => !ab.isOpponent && ab.batter === playerName)
-    if (abs.length === 0) continue
+    const runs = runSummary(game)
+    const R = runs.counts.get(playerName) || 0
+    if (abs.length === 0 && !R) continue
 
     const AB    = abs.filter(ab => !['BB','HBP','SAC'].includes(ab.outcome)).length
     const H     = abs.filter(ab => ['1B','2B','3B','HR'].includes(ab.outcome)).length
@@ -276,7 +288,7 @@ export function computePlayerGameLog(playerName, gamesInput) {
       date:    game.date,
       matchup: `${game.away} @ ${game.home}`,
       result:  game.result || '—',
-      AB, H, '2B': twoB, '3B': threeB, HR, RBI, BB, K, AVG,
+      R, estimatedRuns: runs.estimates.get(playerName) || 0, AB, H, '2B': twoB, '3B': threeB, HR, RBI, BB, K, AVG,
     })
   }
 
@@ -287,7 +299,8 @@ export function computePlayerGameLog(playerName, gamesInput) {
 export function computeGameStats(game) {
   const { battingOrder = [], roster = [], playLog = [], playerPositions = {} } = game
   const atBats = (game.atBats ?? []).filter(ab => !ab.isOpponent)
-  const batters = [...new Set([...battingOrder, ...atBats.map(ab => ab.batter).filter(Boolean)])]
+  const runs = runSummary(game)
+  const batters = [...new Set([...battingOrder, ...runs.counts.keys(), ...atBats.map(ab => ab.batter).filter(Boolean)])]
   const rosterMap = Object.fromEntries(roster.map(p => [p.name, p.type]))
 
   // Hit type / out type breakdown
@@ -314,9 +327,9 @@ export function computeGameStats(game) {
     const RBI = abs.reduce((s, ab) => s + (ab.rbi || 0), 0)
     const HR  = abs.filter(ab => ab.outcome === 'HR').length
     const AVG = AB > 0 ? (H / AB).toFixed(3).replace(/^0/, '') : '-'
-    const R = HR + playLog.filter(play => play.type === 'run' && play.player === name).length
+    const R = runs.counts.get(name) || 0
     const type = rosterMap[name]
-    return { name, AB, H, BB, K, R, RBI, HR, AVG, type }
+    return { name, estimatedRuns: runs.estimates.get(name) || 0, AB, H, BB, K, R, RBI, HR, AVG, type }
   }).sort((a, b) => b.H - a.H)
 
   // Per-player fielding stats

@@ -1,3 +1,4 @@
+import { runNote } from '../runs'
 import SeasonFilters from '../components/SeasonFilters'
 import { filterSeasonGames } from '../seasonFilters'
 import './season.css'
@@ -103,7 +104,7 @@ function PlayerDetailModal({ stats, games, roster, scope, onClose, onCard }) {
   const totals = [
     ['Games batted', stats.G], ['At-bats', stats.AB], ['Hits', stats.H],
     ['Home runs', stats.HR], ['RBI', stats.RBI], ['Walks', stats.BB],
-    ['Runs', stats.R], ['Strikeouts', stats.K],
+    ['Runs', stats.R + (stats.estimatedRuns ? '*' : '')], ['Strikeouts', stats.K],
   ]
 
   return (
@@ -120,6 +121,7 @@ function PlayerDetailModal({ stats, games, roster, scope, onClose, onCard }) {
           <button autoFocus onClick={onClose} aria-label="Close" className="btn btn-ghost btn-sm"><X size={18} /></button>
         </div>
 
+        {stats.estimatedRuns > 0 && <p className="text-xs mb-2">* Includes {stats.estimatedRuns} estimated runs from older games.</p>}
         <dl aria-label="Batting rates" className="grid grid-cols-3 gap-2 rounded-lg bg-blue-50 p-3 mb-3 text-sm">
           {overview.map(([label, value]) => (
             <div key={label} className="flex flex-col-reverse justify-end gap-1">
@@ -162,6 +164,7 @@ function PlayerDetailModal({ stats, games, roster, scope, onClose, onCard }) {
                   <th className="text-left py-1 px-1">Game</th>
                   <th className="text-center py-1 px-1">Res</th>
                   <th className="text-center py-1 px-1">AB</th>
+                  <th className="text-center py-1 px-1">R</th>
                   <th className="text-center py-1 px-1">H</th>
                   <th className="text-center py-1 px-1">HR</th>
                   <th className="text-center py-1 px-1">RBI</th>
@@ -177,6 +180,7 @@ function PlayerDetailModal({ stats, games, roster, scope, onClose, onCard }) {
                     <td className="py-1.5 px-1 text-gray-600 max-w-28 truncate">{g.matchup}</td>
                     <td className={`py-1.5 px-1 text-center font-bold ${g.result === 'W' ? 'text-green-600' : g.result === 'L' ? 'text-red-500' : 'text-gray-500'}`}>{g.result}</td>
                     <td className="py-1.5 px-1 text-center">{g.AB}</td>
+                    <td className="text-center">{g.R}{g.estimatedRuns ? '*' : ''}</td>
                     <td className="py-1.5 px-1 text-center">{g.H}</td>
                     <td className="py-1.5 px-1 text-center">{g.HR || '—'}</td>
                     <td className="py-1.5 px-1 text-center">{g.RBI}</td>
@@ -265,6 +269,7 @@ export default function SeasonStatsPage({ onHome, onViewGame, viewerData }) {
     setTappedBar(null)
   }
 
+  const note = runNote(games)
   const rawStats = computeSeasonStats(games)
   const stats = [...rawStats].sort((a, b) => {
     const av = a[sortCol], bv = b[sortCol]
@@ -325,6 +330,7 @@ export default function SeasonStatsPage({ onHome, onViewGame, viewerData }) {
               </button>
             ))}
           </div>
+          {activeTab === 'batting' && note && <p className="text-xs my-2">Runs · {note}. * Includes estimates.</p>}
           {activeTab === 'batting' && (
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
@@ -356,7 +362,7 @@ export default function SeasonStatsPage({ onHome, onViewGame, viewerData }) {
                           {p.name}
                         </span>
                       </td>
-                      {[p.G, p.R || 0, p.AB, p.H, p['2B'], p['3B'], p.HR, p.RBI, p.BB, p.K].map((v, i) => (
+                      {[p.G, (p.R || 0) + (p.estimatedRuns ? '*' : ''), p.AB, p.H, p['2B'], p['3B'], p.HR, p.RBI, p.BB, p.K].map((v, i) => (
                         <td key={i} className="py-1.5 px-0.5 text-center">{v}</td>
                       ))}
                       <td className="py-1.5 px-0.5 text-center text-indigo-600 font-medium">{p.AVG}</td>

@@ -1,3 +1,4 @@
+import { runNote } from '../runs'
 import { computeGameStats } from '../storage'
 import FieldSurface from '../components/FieldSurface'
 import { Printer, Home, Share2 } from 'lucide-react'
@@ -111,18 +112,22 @@ function formatShareText(game, batters) {
     '',
     'Batting:',
   ]
-  for (const { name, AB, H, HR, RBI, AVG } of batters) {
+  for (const { name, AB, H, HR, RBI, AVG, R, estimatedRuns } of batters) {
     const extras = []
+    if (R > 0) extras.push(R + (estimatedRuns ? ' R*' : ' R'))
     if (HR > 0) extras.push(`${HR} HR`)
     if (RBI > 0) extras.push(`${RBI} RBI`)
     lines.push(`  ${name}: ${H}/${AB}${extras.length ? ` (${extras.join(', ')})` : ''} · ${AVG === '-' ? '.000' : AVG}`)
   }
+  const note = runNote([game])
+  if (note) lines.push('Runs · ' + note + '. * Includes estimates.')
   return lines.join('\n')
 }
 
 export default function ScoresheetPage({ game, onHome, onSummary }) {
   const [activeBatter, setActiveBatter] = useState(null)
   const { innings, home, away, homeScore, awayScore, inningScores = [], date, gameType, tournamentName } = game
+  const note = runNote([game])
   const { playerStats, totalAB, totalHits, totalBB, teamAVG, fieldingStats, hasFieldingData } = computeGameStats(game)
   const atBats = (game.atBats ?? []).filter(ab => !ab.isOpponent)
   const battingOrder = [...new Set([...(game.battingOrder ?? []), ...playerStats.map(player => player.name)])]
@@ -221,6 +226,7 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
         </table>
       </div>
 
+      {note && <p className="text-xs mb-2">Runs · {note}. * Includes estimates.</p>}
       {/* Main scoresheet grid */}
       <div className="card p-2 overflow-x-auto mb-4">
         <table className="text-xs border-collapse" style={{ minWidth: '100%' }}>
@@ -261,7 +267,7 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
                   })}
                   <td className="px-1 py-1 text-center border-l border-gray-300 font-medium">{t.AB}</td>
                   <td className="px-1 py-1 text-center font-medium">{t.H}</td>
-                  <td className="px-1 py-1 text-center">{t.R}</td>
+                  <td className="px-1 py-1 text-center">{t.R}{t.estimatedRuns ? '*' : ''}</td>
                   <td className="px-1 py-1 text-center">{t.RBI}</td>
                   <td className="px-1 py-1 text-center">{t.BB}</td>
                   <td className="px-1 py-1 text-center">{t.K}</td>

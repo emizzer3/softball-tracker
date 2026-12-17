@@ -14,6 +14,7 @@ function initState(setup) {
     balls: 0,
     strikes: 0,
     bases: [false, false, false], // [1st, 2nd, 3rd]
+    runners: [null, null, null],
     batterIndex: 0,
     homeScore: 0,
     awayScore: 0,
@@ -25,16 +26,15 @@ function initState(setup) {
   }
 }
 
-function basesAdvanced(bases, by) {
-  let runners = bases.flatMap((occ, i) => occ ? [i + 1] : [])
-  let runs = 0
-  runners = runners.map(b => b + by)
-  const newBases = [false, false, false]
-  for (const b of runners) {
-    if (b >= 4) runs++
-    else newBases[b - 1] = true
-  }
-  return [newBases, runs]
+// Keep the boolean base snapshots compatible with older saves. Occupied
+// bases without a known player (including pre-upgrade games) use null.
+function runnerNames(gs) {
+  return gs.bases.map((occupied, i) => occupied ? gs.runners?.[i] ?? null : null)
+}
+
+function clearBase(g, index) {
+  g.bases = g.bases.map((v,i) => i === index ? false : v)
+  g.runners = runnerNames(g)
 }
 
 export function createActiveGame(setup) {
@@ -60,6 +60,7 @@ function recordOut(g, setup, count = 1) {
   g.outs += count
   if (g.outs < 3) return
   g.bases = [false, false, false]
+  g.runners = [null, null, null]
   g.balls = g.strikes = g.outs = 0
   if (g.inning >= setup.innings && (g.half === 'bottom' || g.homeScore > g.awayScore)) {
     g.done = true
@@ -84,63 +85,53 @@ function scoreOutcome({ setup, battingOrder, gameState: gs }, action, types) {
   const finalStrikes = gs.strikes
   const g = { ...gs, balls: 0, strikes: 0 }
 
-  let newBases = [...g.bases]
-  let runs = 0
-
+  // A slot is empty (null) or occupied, even when its name is unknown.
+  const names = runnerNames(gs)
+  const slots = gs.bases.map((on,i) => on ? { name: names[i] } : null)
+  const hitter = { name: isOurBatting ? batter : null }
+  const scorers = []
+  function removeLead(scored = false) {
+    const i = slots.findLastIndex(Boolean)
+    if (i < 0) return
+    if (scored) scorers.push(slots[i].name)
+    slots[i] = null
+  }
+  function force(index, runner) {
+    for (let i = index; runner && i < 3; i++) {
+      const displaced = slots[i]
+      slots[i] = runner
+      runner = displaced
+    }
+    if (runner) scorers.push(runner.name)
+  }
   if (code === 'FC') {
-    // Fielder's Choice: lead runner is forced out.
-    // Normally batter is safe at 1B. On a double play, batter is also out.
-    for (let i = 2; i >= 0; i--) {
-      if (newBases[i]) { newBases[i] = false; break }
-    }
-    if (!doublePlay) newBases[0] = true
-  } else if (code === 'G' && doublePlay) {
-    // Ground-ball double play: batter is out (no base) + lead runner forced out
-    for (let i = 2; i >= 0; i--) {
-      if (newBases[i]) { newBases[i] = false; break }
-    }
+    removeLead()
+    if (!doublePlay && !triplePlay) force(0, hitter)
+    if (triplePlay) removeLead()
+  } else if (isOut && (doublePlay || triplePlay)) {
+    removeLead()
+    if (triplePlay) removeLead()
   } else if (code === 'BB') {
-    // Walk: only forced runners advance (chain from 1B). Co-ed rule:
-    // BBH walks to 1B, SBH walks to 2B.
-    const walkBases = batterType === 'SBH' ? 2 : 1
-
-    // Step 1: standard walk to 1B with chain force
-    let chainEnd = 0
-    while (chainEnd < 3 && newBases[chainEnd]) chainEnd++
-    if (chainEnd === 3) {
-      runs++ // bases-loaded walk → 1 run forced home
-    } else {
-      newBases[chainEnd] = true
-    }
-
-    // Step 2: SBH walk — batter advances from 1B to 2B with chain force
-    if (walkBases >= 2) {
-      let chainEnd2 = 1
-      while (chainEnd2 < 3 && newBases[chainEnd2]) chainEnd2++
-      if (chainEnd2 === 3) {
-        runs++ // chain force from 1B→2B→3B→home scores another run
-        newBases[0] = false
-      } else {
-        newBases[chainEnd2] = true
-        newBases[0] = false
-      }
+    force(0, hitter)
+    if (batterType === 'SBH') {
+      slots[0] = null
+      force(1, hitter)
     }
   } else if (code === 'SAC') {
-    // Sacrifice fly: user has told us how many runners tagged up and scored.
-    // Remove the N lead runners from the bases — they're the ones who scored.
-    runs = sacRuns
-    let removed = 0
-    for (let i = 2; i >= 0 && removed < sacRuns; i--) {
-      if (newBases[i]) { newBases[i] = false; removed++ }
-    }
-    // Batter is out — doesn't go on base.
+    if (g.outs < 2) for (let i = 0; i < Math.min(3, sacRuns); i++) removeLead(true)
   } else if (by > 0) {
-    const [advanced, r] = basesAdvanced(newBases, by)
-    runs = r
-    newBases = advanced
-    if (by === 4) runs++                        // HR: batter scores too
-    else if (!isOut) newBases[by - 1] = true    // batter stops on base (not for outs)
+    for (let i = 2; i >= 0; i--) {
+      if (!slots[i]) continue
+      if (i + by >= 3) scorers.push(slots[i].name)
+      else slots[i + by] = slots[i]
+      slots[i] = null
+    }
+    if (by === 4) scorers.push(batter)
+    else slots[by - 1] = hitter
   }
+  const newBases = slots.map(Boolean)
+  g.runners = slots.map(slot => slot?.name ?? null)
+  const runs = scorers.length
 
   const atBat = {
     id,
@@ -151,7 +142,7 @@ function scoreOutcome({ setup, battingOrder, gameState: gs }, action, types) {
     rbi: runs,
     bases: [...newBases],
     hitLocation: hitLocation || null,
-    ...(isOurBatting ? { finalBalls, finalStrikes } : { isOpponent: true }),
+    ...(isOurBatting ? { finalBalls, finalStrikes, scorers } : { isOpponent: true }),
   }
   g.atBats = [...g.atBats, atBat]
 
@@ -209,13 +200,39 @@ export function score(active, action, roster = []) {
   if (action.type === 'undo') return rewind(active, 'history', 'redoStack')
   if (action.type === 'redo') return rewind(active, 'redoStack', 'history')
   const { setup, gameState: gs } = active
-  if (gs.done) return active
+  if (gs.done && action.type !== 'credit') return active
   let battingOrder = active.battingOrder
   const players = [...setup.roster, ...(gs.substitutes || [])]
   const types = Object.fromEntries([...roster, ...players].map(p => [p.name, p.type]))
   if (action.type !== 'sub' && validateOrder(battingOrder, types)) return active
   const { inning, half } = gs
   let g = { ...gs }
+  const ours = (setup.weAreHome !== false) === (half === 'bottom')
+  const runnerIndex = action.index ?? (action.player ? runnerNames(gs).indexOf(action.player) : -1)
+  if (action.type === 'credit') {
+    const { index, slot, player } = action
+    if (player !== null && !players.some(p => p.name === player)) return active
+    if (slot === undefined) {
+      const play = gs.playLog[index]
+      if (play?.type !== 'run' || play.isOpponent) return active
+      g.playLog = gs.playLog.map((p,i) => i === index ? { ...p, player } : p)
+    } else {
+      const play = gs.atBats[index]
+      if (!play?.scorers || play.isOpponent || !Number.isInteger(slot) || slot < 0 || slot >= play.scorers.length ||
+          (play.outcome === 'HR' && play.scorers[slot] === play.batter) ||
+          (player && play.scorers.includes(player))) return active
+      const scorers = play.scorers.map((name,i) => i === slot ? player : name)
+      g.atBats = gs.atBats.map((p,i) => i === index ? { ...p, scorers } : p)
+    }
+    return { ...active, gameState: g, history: push(active.history, active), redoStack: [] }
+  }
+  if (action.player && !battingOrder.includes(action.player)) return active
+  function takeRunner() {
+    if (runnerIndex < 0 || !gs.bases[runnerIndex]) return action.player ?? null
+    const player = runnerNames(gs)[runnerIndex] ?? action.player ?? null
+    clearBase(g, runnerIndex)
+    return player
+  }
   switch (action.type) {
     case 'outcome':
       g = scoreOutcome(active, action, types)
@@ -228,6 +245,7 @@ export function score(active, action, roster = []) {
       if (!players.some(p => p.name === incoming.name)) {
         g.substitutes = [...(gs.substitutes || []), { ...incoming }]
       }
+      g.runners = runnerNames(gs).map(name => name === from ? incoming.name : name)
       g.playLog = [...gs.playLog, { type: 'sub', out: from, in: incoming.name, inning, half }]
       break
     }
@@ -239,10 +257,18 @@ export function score(active, action, roster = []) {
       break
     case 'ball': g.balls++; break
     case 'strike': g.strikes++; break
-    case 'base':
-      g.bases = gs.bases.map((occupied, i) => i === action.index ? !occupied : occupied)
+    case 'base': {
+      const { index, player } = action
+      if (![0,1,2].includes(index)) return active
+      const occupied = action.occupied ?? !gs.bases[index]
+      const previous = player ? runnerNames(gs).indexOf(player) : -1
+      if (previous >= 0) clearBase(g, previous)
+      g.bases = g.bases.map((on,i) => i === index ? occupied : on)
+      g.runners = runnerNames(g).map((name,i) => i === index ? (occupied && ours && player) || null : name)
       break
+    }
     case 'runnerOut':
+      if (runnerIndex >= 0) clearBase(g, runnerIndex)
       g.playLog = [...gs.playLog, { ...action, inning, half }]
       recordOut(g, setup)
       break
@@ -254,13 +280,32 @@ export function score(active, action, roster = []) {
     case 'rbi': {
       let delta = 1
       let play = gs
+      if (action.type === 'run' && ours) {
+        g.playLog = [...gs.playLog, { type: 'run', player: takeRunner(), inning, half }]
+      }
       if (action.type === 'rbi') {
         play = gs.atBats.at(-1)
-        if (!play) return active
+        if (!play || play.inning !== inning || play.half !== half || ![1,-1].includes(action.delta)) return active
         const rbi = Math.max(0, (play.rbi || 0) + action.delta)
         delta = rbi - (play.rbi || 0)
         if (!delta) return active
-        g.atBats = [...gs.atBats.slice(0, -1), { ...play, rbi }]
+        const edited = { ...play, rbi }
+        if (!play.isOpponent && ours) {
+          const scorers = [...(play.scorers ?? Array(play.rbi || 0).fill(null))]
+          if (play.outcome === 'HR' && !play.scorers && scorers.length) scorers[0] = play.batter
+          if (delta > 0) {
+            const player = takeRunner()
+            if (player && scorers.includes(player)) return active
+            scorers.push(player)
+          } else {
+            const index = action.creditIndex ?? scorers.findLastIndex(name => play.outcome !== 'HR' || name !== play.batter)
+            if (index < 0 || index >= scorers.length || (play.outcome === 'HR' && scorers[index] === play.batter)) return active
+            scorers.splice(index, 1)
+          }
+          edited.scorers = scorers
+          edited.bases = [...g.bases]
+        }
+        g.atBats = [...gs.atBats.slice(0, -1), edited]
         if (gs.lastAction) g.lastAction = { ...gs.lastAction, rbi }
       }
       const side = play.half === 'top' ? 'away' : 'home'

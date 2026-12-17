@@ -1,3 +1,5 @@
+import RunReview from '../components/RunReview'
+import RunnerSheet from '../components/RunnerSheet'
 import { useState } from 'react'
 import { RotateCcw, RotateCw, Users, MapPin, AlertTriangle, BookOpen, StopCircle, ChevronLeft, Trophy, Shield, Crosshair, ArrowUp, ArrowDown } from 'lucide-react'
 import './tracker.css'
@@ -46,8 +48,8 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
   const [showSacRuns, setShowSacRuns] = useState(false)
   const [pendingSacLoc, setPendingSacLoc] = useState(null)
   const [pendingSacRuns, setPendingSacRuns] = useState(0)
+  const [runnerEdit, setRunnerEdit] = useState(null)
   const [showRunnerOut, setShowRunnerOut] = useState(false)
-  const [runnerOutMode, setRunnerOutMode] = useState('batting') // 'batting' | 'fielding'
 
   // weAreHome defaults true for any games saved before this field existed
   const weAreHome = setup.weAreHome !== false
@@ -186,11 +188,17 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
   const addError = fielder => dispatch({ type: 'error', fielder })
   const recordOpponentOut = () => dispatch({ type: 'out' })
   const recordOpponentRun = () => dispatch({ type: 'run' })
-  const recordOurRun = recordOpponentRun
-  const recordBattingRunnerOut = () => dispatch({ type: 'runnerOut' })
+  const recordOurRun = () => setRunnerEdit({ type: 'run' })
+  const recordBattingRunnerOut = () => setRunnerEdit({ type: 'runnerOut' })
   const recordFieldingRunnerOut = (fielder, assister) => dispatch({ type: 'runnerOut', fielder, assister })
-  const updateLastAtBatRbi = delta => dispatch({ type: 'rbi', delta })
-  const toggleBase = index => dispatch({ type: 'base', index })
+  const latest = gs.atBats.at(-1)
+  function updateLastAtBatRbi(delta) {
+    const action = { type: 'rbi', delta }
+    if (delta < 0 && latest.scorers?.length > 1) setRunnerEdit(action)
+    else if (delta > 0) setRunnerEdit(action)
+    else dispatch(action)
+  }
+  const toggleBase = index => isOurBatting ? setRunnerEdit({ type: 'base', index }) : dispatch({ type: 'base', index })
 
   function doSub() {
     const incoming = benchPlayers.find(p => p.name === subTo)
@@ -220,6 +228,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
     battingOrder.map(name => name === subFrom ? subTo : name), playerTypes
   )
 
+  const review = <RunReview state={gs} players={[...new Set(gameRoster.map(p => p.name))]} dispatch={dispatch} />
   if (gs.done) {
     return (
       <div className="max-w-lg mx-auto p-4 text-center">
@@ -228,6 +237,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
           <h2 className="text-2xl font-bold mb-1">Game Over!</h2>
           <p className="text-3xl font-bold my-3">{setup.home} {gs.homeScore} – {gs.awayScore} {setup.away}</p>
         </div>
+        {review}
         {history.length > 0 && <button onClick={undo} className="btn btn-ghost btn-md mb-2">Undo last action</button>}
         <button
           onClick={() => onEnd({
@@ -310,14 +320,16 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
         <div className="live-runners">
           <div>
             <BaseDiamond bases={gs.bases} onToggle={toggleBase} />
-            <p>Tap bases to adjust</p>
+            <p>{isOurBatting && gs.bases.some(Boolean)
+              ? gs.bases.map((on,i) => on && ((i+1) + ' ' + (gs.runners?.[i]?.split(' ')[0] || '?'))).filter(Boolean).join(' · ')
+              : 'Tap bases to adjust'}</p>
           </div>
           {isOurBatting ? (
             <div className="live-count">
               <button onClick={() => addCount('ball')} aria-label="+Ball"><b>{gs.balls}</b>+Ball</button>
               <button onClick={() => addCount('strike')} aria-label="+Strike"><b>{gs.strikes}</b>+Strike</button>
               <button onClick={recordOurRun}>+1 Run</button>
-              <button onClick={() => { setRunnerOutMode('batting'); setShowRunnerOut(true) }}>Runner Out</button>
+              <button onClick={recordBattingRunnerOut}>Runner Out</button>
             </div>
           ) : (
             <div className="live-field">
@@ -328,7 +340,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
         </div>
         {isOurBatting ? outcomes : (
           <>
-            <button className="live-runner-out" onClick={() => { setRunnerOutMode('fielding'); setShowRunnerOut(true) }}>
+            <button className="live-runner-out" onClick={() => setShowRunnerOut(true)}>
               Runner Out
             </button>
             <details className="live-detail">
@@ -356,7 +368,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
           atBats={gs.atBats}
           playLog={gs.playLog}
           onUndo={undo}
-          onEditRbi={isOurBatting ? updateLastAtBatRbi : null}
+          onEditRbi={isOurBatting && latest?.inning === gs.inning && latest.half === gs.half && !latest.isOpponent ? updateLastAtBatRbi : null}
         />
       )}
 
@@ -392,6 +404,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
           </table>
         </div>
       </details>
+      {review}
       <button onClick={callGameEarly} className="live-end"><StopCircle size={16} />Call Game Early</button>
 
       {/* Putout modal — shown after G or F */}
@@ -426,19 +439,20 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
         />
       )}
 
+      {runnerEdit && <RunnerSheet action={runnerEdit} state={gs} order={battingOrder}
+        onClose={() => setRunnerEdit(null)}
+        onPick={choice => {
+          if (dispatch({ ...runnerEdit, ...choice })) setRunnerEdit(null)
+        }} />}
       {/* Runner-out modal */}
       {showRunnerOut && (
         <RunnerOutModal
-          mode={runnerOutMode}
+          mode="fielding"
           battingOrder={battingOrder}
           playerPositions={setup.playerPositions}
           onConfirm={(fielder, assister) => {
             setShowRunnerOut(false)
-            if (runnerOutMode === 'batting') {
-              recordBattingRunnerOut()
-            } else {
-              recordFieldingRunnerOut(fielder, assister)
-            }
+            recordFieldingRunnerOut(fielder, assister)
           }}
           onCancel={() => setShowRunnerOut(false)}
         />

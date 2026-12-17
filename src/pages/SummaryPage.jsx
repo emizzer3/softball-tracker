@@ -1,3 +1,4 @@
+import { runNote } from '../runs'
 import { BarChart2, TrendingUp, Home, Shield } from 'lucide-react'
 import { computeGameStats } from '../storage'
 
@@ -19,6 +20,7 @@ function StatBar({ label, value, max, color = '#2563eb' }) {
 export default function SummaryPage({ game, onHome }) {
   const { home, away, homeScore, awayScore, date, gameType, tournamentName } = game
 
+  const note = runNote([game])
   const {
     hitTypes, outTypes, totalHits, totalOuts, totalAB, totalBB,
     teamAVG, teamOBP, playerStats, fieldingStats, hasFieldingData,
@@ -73,6 +75,7 @@ export default function SummaryPage({ game, onHome }) {
         ))}
       </div>
 
+      {note && <p className="text-xs mb-2">Runs · {note}. * Includes estimates.</p>}
       {/* Player breakdown */}
       <div className="card mb-4">
         <h2 className="font-bold mb-3 flex items-center gap-2"><TrendingUp size={16} /> Player Stats</h2>
@@ -80,7 +83,7 @@ export default function SummaryPage({ game, onHome }) {
           <table className="w-full text-xs border-collapse">
             <thead>
               <tr className="border-b border-gray-200">
-                {['Player','AB','H','BB','K','RBI','HR','AVG'].map(h => (
+                {['Player','AB','R','H','BB','K','RBI','HR','AVG'].map(h => (
                   <th key={h} className={`py-1 font-semibold text-gray-500 ${h === 'Player' ? 'text-left px-1' : 'text-center px-0.5'}`}>{h}</th>
                 ))}
               </tr>
@@ -92,7 +95,7 @@ export default function SummaryPage({ game, onHome }) {
                     {p.name}
                     <span className={`ml-1 ${p.type === 'BBH' ? 'badge-bbh' : 'badge-sbh'}`}>{p.type}</span>
                   </td>
-                  {[p.AB, p.H, p.BB, p.K, p.RBI, p.HR, p.AVG].map((v, i) => (
+                  {[p.AB, p.R + (p.estimatedRuns ? '*' : ''), p.H, p.BB, p.K, p.RBI, p.HR, p.AVG].map((v, i) => (
                     <td key={i} className="py-1.5 px-0.5 text-center">{v}</td>
                   ))}
                 </tr>

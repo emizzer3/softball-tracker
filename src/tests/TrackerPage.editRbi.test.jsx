@@ -60,6 +60,7 @@ describe('TrackerPage manual RBI edit', () => {
 
     // Manually bump the RBI count on that play.
     fireEvent.click(screen.getByTitle('Increase RBI'))
+    fireEvent.click(screen.getByRole('button', { name: 'Bob' }))
 
     expect(screen.getByTitle('Increase RBI').closest('span').textContent).toBe('2 RBI−+')
     // Home score should now reflect the extra run credited by the RBI bump.

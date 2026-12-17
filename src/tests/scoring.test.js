@@ -80,3 +80,41 @@ it('uses the opposing hitter type rather than our next batter for opponent walks
   expect(walk('SBH').bases).toEqual([false, true, false])
   expect(walk('SBH').batterIndex).toBe(0)
 })
+
+it('credits both named runners on a two-run homer and preserves them through offline undo and redo', () => {
+  const before = play(start, '1B')
+  const after = play(before, 'HR')
+  expect(reload(after).gameState.atBats.at(-1).scorers).toEqual(['A', 'B'])
+  expect(reload(after).gameState.runners).toEqual([null, null, null])
+  expect(undo(reload(after)).gameState.runners).toEqual(['A', null, null])
+  expect(redo(reload(undo(after)))).toEqual(after)
+})
+
+it('credits a substitute who scores on a sacrifice and keeps the original runner in history', () => {
+  let game = play(start, '3B')
+  const incoming = { name: 'C', type: 'BBH', active: true }
+  game = score(game, { type: 'sub', from: 'A', incoming })
+  expect(game.gameState.runners[2]).toBe('C')
+  expect(undo(game).gameState.runners[2]).toBe('A')
+  game = score(game, { type: 'outcome', code: 'SAC', sacRuns: 1 })
+  expect(game.gameState.atBats.at(-1).scorers).toEqual(['C'])
+})
+
+it('credits the displaced runners on a loaded SBH walk', () => {
+  const game = createActiveGame(setup)
+  Object.assign(game.gameState, { batterIndex: 1, bases: [true, true, true], runners: ['D','C','A'] })
+  const next = play(game, 'BB').gameState
+  expect(next.atBats[0].scorers).toEqual(['A','C'])
+  expect(next.runners).toEqual([null,'B','D'])
+})
+
+it('can clear a scored runner, then correct their identity without changing the scoreboard', () => {
+  let game = play(start, '1B')
+  game = score(game, { type: 'run', index: 0 })
+  expect(game.gameState.runners[0]).toBeNull()
+  expect(game.gameState.playLog.at(-1).player).toBe('A')
+  game = score(game, { type: 'credit', index: 0, player: 'B' })
+  expect(game.gameState.playLog[0].player).toBe('B')
+  expect(game.gameState.awayScore).toBe(1)
+  expect(undo(game).gameState.playLog[0].player).toBe('A')
+})
