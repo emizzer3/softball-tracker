@@ -3,15 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#2563eb" />
+    <meta name="theme-color" content="#10243e" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="Softball" />
-    <meta name="description" content="Mixed recreational slow-pitch softball live tracker" />
-    <link rel="manifest" href="/softball-tracker/manifest.json" />
-    <link rel="apple-touch-icon" href="/softball-tracker/icon-192.png" />
-    <link rel="icon" href="/softball-tracker/icon-192.png" />
-    <title>⚾ Softball Tracker</title>
+    <meta name="apple-mobile-web-app-title" content="Dugout Relay" />
+    <meta name="description" content="Slowpitch softball scoring and stats · Web beta" />
+    <link rel="manifest" href="%BASE_URL%manifest.json" />
+    <link rel="apple-touch-icon" href="%BASE_URL%icon-192.png" />
+    <link rel="icon" href="%BASE_URL%icon-192.png" />
+    <title>Dugout Relay</title>
     <style>
       /* Safe area insets for iPhone notch */
       .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0); }
@@ -21,9 +21,9 @@
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
     <script>
-      if ('serviceWorker' in navigator) {
+      if ('%BASE_URL%' !== './' && '%MODE%' === 'production' && 'serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/softball-tracker/sw.js')
+          navigator.serviceWorker.register('%BASE_URL%sw.js')
         })
       }
     </script>

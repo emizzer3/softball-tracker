@@ -51,7 +51,7 @@ describe('TrackerPage manual RBI edit', () => {
     )
 
     // Record a home run so the batter scores a run (rbi: 1, homeScore: 1).
-    fireEvent.click(screen.getByRole('button', { name: /^HRHome Run$/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^HR Home Run$/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
 
     expect(screen.getByTitle('Increase RBI').closest('span').textContent).toBe('1 RBI−+')
@@ -60,6 +60,7 @@ describe('TrackerPage manual RBI edit', () => {
 
     // Manually bump the RBI count on that play.
     fireEvent.click(screen.getByTitle('Increase RBI'))
+    fireEvent.click(screen.getByRole('button', { name: 'Bob' }))
 
     expect(screen.getByTitle('Increase RBI').closest('span').textContent).toBe('2 RBI−+')
     // Home score should now reflect the extra run credited by the RBI bump.

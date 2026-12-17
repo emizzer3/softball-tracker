@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { SoftballField } from './SoftballField'
-import { HIT_COLORS } from './softballFieldConstants'
+import { depthLabel, HIT_COLORS } from './softballFieldConstants'
 
 // ── Hit location modal ────────────────────────────────────────────────────────
 export default function HitLocationModal({ batter, outcomeCode, onConfirm, onSkip }) {
@@ -9,8 +9,8 @@ export default function HitLocationModal({ batter, outcomeCode, onConfirm, onSki
   const label = isHit ? 'Where did the ball land?' : 'Where was the ball hit?'
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-end z-50">
-      <div className="bg-white rounded-t-2xl w-full max-h-[90vh] flex flex-col">
+    <div className="fixed inset-0 bg-black/50 flex items-end justify-center z-50">
+      <div className="bg-white rounded-t-2xl w-full max-w-lg max-h-[96dvh] pb-safe flex flex-col">
         <div className="p-4 pb-0 overflow-y-auto">
           <div className="flex items-center justify-between mb-1">
             <h3 className="font-bold">{label}</h3>
@@ -20,9 +20,9 @@ export default function HitLocationModal({ batter, outcomeCode, onConfirm, onSki
             </span>
           </div>
           <p className="text-sm text-gray-600 mb-1 font-medium">{batter}</p>
-          <p className="text-xs text-gray-400 mb-3">Tap the field to mark the location · tap again to move it</p>
+          <p role="status" className="text-sm text-gray-600 mb-3">{location ? depthLabel(location) : 'Tap to estimate depth. Tap again to move the marker.'}</p>
 
-          <div className="rounded-xl overflow-hidden border border-gray-200 bg-green-900/10 mb-4">
+          <div className="rounded-xl overflow-hidden border border-gray-200 bg-green-900/10 mb-4 mx-auto" style={{ maxWidth: "min(100%, 68dvh)" }}>
             <SoftballField onLocationSelect={setLocation} />
           </div>
         </div>
@@ -31,7 +31,7 @@ export default function HitLocationModal({ batter, outcomeCode, onConfirm, onSki
           <button type="button" onClick={onSkip} className="btn btn-ghost btn-md flex-1">Skip</button>
           <button
             type="button"
-            onClick={() => onConfirm(location)}
+            onClick={() => onConfirm({ ...location, fieldVersion: 2 })}
             disabled={!location}
             className={`btn btn-md flex-1 ${location ? 'btn-success' : 'btn-ghost opacity-50'}`}
           >

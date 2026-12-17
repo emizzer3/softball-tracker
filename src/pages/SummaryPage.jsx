@@ -1,3 +1,4 @@
+import { runNote } from '../runs'
 import { BarChart2, TrendingUp, Home, Shield } from 'lucide-react'
 import { computeGameStats } from '../storage'
 
@@ -19,6 +20,7 @@ function StatBar({ label, value, max, color = '#2563eb' }) {
 export default function SummaryPage({ game, onHome }) {
   const { home, away, homeScore, awayScore, date, gameType, tournamentName } = game
 
+  const note = runNote([game])
   const {
     hitTypes, outTypes, totalHits, totalOuts, totalAB, totalBB,
     teamAVG, teamOBP, playerStats, fieldingStats, hasFieldingData,
@@ -54,7 +56,7 @@ export default function SummaryPage({ game, onHome }) {
       <div className="card mb-4">
         <h2 className="font-bold mb-3 flex items-center gap-2"><BarChart2 size={16} /> Team Batting</h2>
         <div className="grid grid-cols-3 gap-3 text-center mb-4">
-          {[['AVG', teamAVG], ['OBP', teamOBP], ['Hits', totalHits], ['AB', totalAB], ['BB', totalBB], ['Outs', totalOuts]].map(([l, v]) => (
+          {[['AVG', teamAVG], ['OBP', teamOBP], ['Hits', totalHits], ['AB', totalAB], ['BB', totalBB], ['Out plays', totalOuts]].map(([l, v]) => (
             <div key={l} className="bg-gray-50 rounded-lg p-2">
               <p className="text-xs text-gray-500">{l}</p>
               <p className="font-bold text-lg">{v}</p>
@@ -67,12 +69,13 @@ export default function SummaryPage({ game, onHome }) {
           <StatBar key={t} label={t} value={n} max={totalAB} color={{ '1B': '#16a34a', '2B': '#2563eb', '3B': '#7c3aed', 'HR': '#dc2626' }[t]} />
         ))}
 
-        <h3 className="text-xs font-semibold text-gray-500 mb-2 mt-3 uppercase tracking-wide">Outs by Type</h3>
+        <h3 className="text-xs font-semibold text-gray-500 mb-2 mt-3 uppercase tracking-wide">Other batting outcomes</h3>
         {Object.entries(outTypes).filter(([,v]) => v > 0).map(([t, n]) => (
           <StatBar key={t} label={t} value={n} max={totalAB} color="#94a3b8" />
         ))}
       </div>
 
+      {note && <p className="text-xs mb-2">Runs · {note}. * Includes estimates.</p>}
       {/* Player breakdown */}
       <div className="card mb-4">
         <h2 className="font-bold mb-3 flex items-center gap-2"><TrendingUp size={16} /> Player Stats</h2>
@@ -80,7 +83,7 @@ export default function SummaryPage({ game, onHome }) {
           <table className="w-full text-xs border-collapse">
             <thead>
               <tr className="border-b border-gray-200">
-                {['Player','AB','H','BB','K','RBI','HR','AVG'].map(h => (
+                {['Player','AB','R','H','BB','K','RBI','HR','AVG'].map(h => (
                   <th key={h} className={`py-1 font-semibold text-gray-500 ${h === 'Player' ? 'text-left px-1' : 'text-center px-0.5'}`}>{h}</th>
                 ))}
               </tr>
@@ -92,7 +95,7 @@ export default function SummaryPage({ game, onHome }) {
                     {p.name}
                     <span className={`ml-1 ${p.type === 'BBH' ? 'badge-bbh' : 'badge-sbh'}`}>{p.type}</span>
                   </td>
-                  {[p.AB, p.H, p.BB, p.K, p.RBI, p.HR, p.AVG].map((v, i) => (
+                  {[p.AB, p.R + (p.estimatedRuns ? '*' : ''), p.H, p.BB, p.K, p.RBI, p.HR, p.AVG].map((v, i) => (
                     <td key={i} className="py-1.5 px-0.5 text-center">{v}</td>
                   ))}
                 </tr>

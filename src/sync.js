@@ -1,3 +1,7 @@
+import { atomicWrite } from './persistence'
+import {
+  acknowledge, getQueue, isSyncedKey, markConflict, pending, queueWrite, revisions, SYNC_KEYS,
+} from './outbox'
 // src/sync.js
 import { createClient } from '@supabase/supabase-js'
 import { getTeamConfig } from './storage'
@@ -8,7 +12,7 @@ import { getTeamConfig } from './storage'
 let _client = undefined
 export function _setClientForTesting(client) { _client = client }
 
-function getSupabase() {
+export function getSupabase() {
   if (_client !== undefined) return _client   // covers injected mock AND explicit null (disabled)
   const url = import.meta.env.VITE_SUPABASE_URL
   const key = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -34,113 +38,160 @@ export function generateShortId(teamName) {
   return `${prefix}-${suffix}`
 }
 
-// ── Key map: localStorage key → Supabase remote key ──────────
-// sft_pin is excluded — the authoritative copy lives in teams.pin_hash.
-// sft_team and sft_setup_drafts are also excluded (identity/ephemeral).
-export const SYNC_KEYS = {
-  sft_roster:       'roster',
-  sft_games:        'games',
-  sft_active_game:  'active_game',
-  sft_division:     'division',
-  sft_teams:        'teams',
-  sft_tournaments:  'tournaments',
-  sft_schedule:     'schedule',
+export { SYNC_KEYS, getQueue } from './outbox'
+
+const reverseKeys = new Map(Object.entries(SYNC_KEYS).map(([local, remote]) => [remote, local]))
+const selected = () => getTeamConfig()?.teamId
+
+// A single request pipeline avoids an older pull landing after a newer push.
+// Edits remain synchronous and can supersede an in-flight snapshot.
+let tail = Promise.resolve()
+function serialize(task) {
+  const result = tail.then(task)
+  tail = result.catch(() => {})
+  return result
 }
 
-// ── Offline sync queue ────────────────────────────────────────
-const QUEUE_KEY = 'sft_sync_queue'
-
-export function getQueue() {
-  try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]') } catch { return [] }
+// Require a matching server revision for replacements. With no baseline, only
+// insert absent rows. Never replace an existing collection on a blind retry.
+async function send(teamId, key) {
+  const item = pending(teamId, key)
+  if (!item || item.conflict) return
+  const client = getSupabase()
+  if (!client) return
+  const expected = revisions()[teamId]?.[key]
+  const match = { team_id: teamId, key: SYNC_KEYS[key] }
+  const table = client.from('team_data')
+  // Advance even for two local writes in one clock tick.
+  const stamp = Math.max(Date.now(), (Date.parse(expected) || 0) + 1)
+  const payload = { value: item.value, updated_at: new Date(stamp).toISOString() }
+  const query = expected
+    ? table.update(payload).match({ ...match, updated_at: expected })
+    : table.upsert({ ...match, ...payload }, { onConflict: 'team_id,key', ignoreDuplicates: true })
+  const { data, error } = await query.select('updated_at')
+  if (error) throw error
+  if (!data?.[0]?.updated_at) {
+    markConflict(teamId, key)
+    return
+  }
+  acknowledge(item, data[0].updated_at)
 }
 
-function enqueue(localKey) {
-  const q = new Set(getQueue())
-  q.add(localKey)
-  localStorage.setItem(QUEUE_KEY, JSON.stringify([...q]))
-}
-
-function dequeue(localKey) {
-  const q = getQueue().filter(k => k !== localKey)
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(q))
+async function drain(teamId, keys) {
+  for (const key of keys) {
+    try {
+      await send(teamId, key)
+    } catch {
+      // Network, server and local acknowledgement failures all retain the item.
+      console.warn('Team change still pending:', key)
+    }
+  }
 }
 
 export async function flushQueue() {
-  const q = getQueue()
-  if (q.length === 0) return
-  for (const localKey of q) {
-    await pushKey(localKey).catch(() => {})
-  }
-}
-
-// ── Push a single key to Supabase ─────────────────────────────
-// Reads teamId from sft_team; no-ops if local-only or Supabase unavailable.
-export async function pushKey(localKey) {
-  const teamId = getTeamConfig()?.teamId
+  const teamId = selected()
   if (!teamId || teamId === 'local') return
-  const remoteKey = SYNC_KEYS[localKey]
-  if (!remoteKey) return
-  const raw = localStorage.getItem(localKey)
-  if (raw === null) return
-  const client = getSupabase()
-  if (!client) return
-  const { error } = await client
-    .from('team_data')
-    .upsert(
-      { team_id: teamId, key: remoteKey, value: JSON.parse(raw) },
-      { onConflict: 'team_id,key' }
-    )
-  if (error) {
-    if (!navigator.onLine) enqueue(localKey)
-    console.warn(`Sync push failed for ${localKey}:`, error.message)
-    return
-  }
-  dequeue(localKey)
+  return serialize(() => drain(teamId, getQueue(teamId)))
 }
 
-// Push all synced keys at once (used after team creation / initial push).
+export async function pushKey(key) {
+  const teamId = selected()
+  if (!teamId || teamId === 'local' || !isSyncedKey(key)) return
+  const raw = localStorage.getItem(key)
+  if (raw === null) return
+  if (!pending(teamId, key)) queueWrite(key, JSON.parse(raw), teamId)
+  return serialize(() => drain(teamId, [key]))
+}
+
 export async function pushAllLocalData(teamId) {
   if (!teamId || teamId === 'local') return
-  for (const localKey of Object.keys(SYNC_KEYS)) {
-    const raw = localStorage.getItem(localKey)
-    if (raw === null) continue
-    const client = getSupabase()
-    if (!client) return
-    const { error } = await client
-      .from('team_data')
-      .upsert(
-        { team_id: teamId, key: SYNC_KEYS[localKey], value: JSON.parse(raw) },
-        { onConflict: 'team_id,key' }
-      )
-    if (error) console.warn(`pushAllLocalData failed for ${localKey}:`, error.message)
+  for (const key of Object.keys(SYNC_KEYS)) {
+    const raw = localStorage.getItem(key)
+    if (raw !== null) queueWrite(key, JSON.parse(raw), teamId)
   }
+  return serialize(() => drain(teamId, getQueue(teamId)))
 }
 
-// ── Pull all team data from Supabase into localStorage ────────
-// Overwrites local keys unconditionally — no timestamp comparison.
-// Phase 2: used both for initial load on a new device AND on-mount refresh in App.jsx.
-// Safe because this app has a single manager — concurrent multi-device edits are not a use case.
-// Phase 3 will add a write queue + last-write-wins before making sync bidirectional.
-export async function pullAllData(teamId) {
+// jsonb object property ordering is independent of client insertion order.
+function canonical(value) {
+  return JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]]))
+    : v)
+}
+
+export async function pullAllData(teamId, joining = null) {
   if (!teamId || teamId === 'local') return
-  const client = getSupabase()
-  if (!client) return
-  const { data, error } = await client
-    .from('team_data')
-    .select('key, value')
-    .eq('team_id', teamId)
-  if (error) throw error
-  const reverseKeys = Object.fromEntries(
-    Object.entries(SYNC_KEYS).map(([localKey, remoteKey]) => [remoteKey, localKey])
-  )
-  for (const row of (data || [])) {
-    const localKey = reverseKeys[row.key]
-    if (localKey) localStorage.setItem(localKey, JSON.stringify(row.value))
-  }
+  const owner = selected()
+  if (!joining && owner && owner !== teamId) return
+  return serialize(async () => {
+    const client = getSupabase()
+    if (!client || selected() !== owner) {
+      if (joining) throw new Error('Team changed. Please try again.')
+      return
+    }
+    const before = localStorage.getItem('sft_sync_revisions')
+    const { data, error } = await client.from('team_data')
+      .select('key, value, updated_at').eq('team_id', teamId)
+    if (error) throw error
+    if (selected() !== owner || before !== localStorage.getItem('sft_sync_revisions')) {
+      if (joining) throw new Error('Team changed. Please try again.')
+      return
+    }
+    // A switch must update team identity and records within the same journal.
+    const changes = joining ? {
+      sft_team: { ...joining.config, setupComplete: true }, ...(joining.pin ? { sft_pin: joining.pin } : {}),
+    } : {}
+    const switching = joining && owner !== teamId
+    if (switching) {
+      if (localStorage.getItem('sft_active_game') || getQueue(owner).length || getQueue(teamId).length) {
+        throw new Error('Finish the active game and sync pending changes before switching teams.')
+      }
+      const snapshot = {}
+      for (const key of [...Object.keys(SYNC_KEYS), 'sft_setup_drafts', 'sft_team']) {
+        const raw = localStorage.getItem(key)
+        if (raw !== null) snapshot[key] = JSON.parse(raw)
+        if (key !== 'sft_team') changes[key] = null
+      }
+      if (Object.keys(snapshot).length) changes['sft_previous_team_' + crypto.randomUUID()] = snapshot
+    }
+    const versions = revisions()
+    const next = switching ? {} : { ...versions[teamId] }
+    for (const row of data || []) {
+      const key = reverseKeys.get(row.key)
+      if (!key) continue
+      if (key === 'sft_division' ? typeof row.value !== 'string' : !Array.isArray(row.value)) {
+        throw new Error('Invalid team data. Local records retained.')
+      }
+      const item = pending(teamId, key)
+      if (item) {
+        if (canonical(item.value) === canonical(row.value) && row.updated_at) {
+          acknowledge(item, row.updated_at)
+          next[key] = row.updated_at
+        } else if (!next[key] || next[key] !== row.updated_at) {
+          markConflict(teamId, key)
+        }
+        continue
+      }
+      const raw = localStorage.getItem(key)
+      // Older installs have no saved revision. Preserve divergent local data
+      // until a scorer reconciles the two versions, even for legacy missed pushes.
+      if (!switching && owner && raw !== null && !next[key] &&
+          canonical(JSON.parse(raw)) !== canonical(row.value)) {
+        queueWrite(key, JSON.parse(raw), teamId)
+        markConflict(teamId, key)
+        continue
+      }
+      changes[key] = row.value
+      next[key] = row.updated_at
+    }
+    changes.sft_sync_revisions = { ...versions, [teamId]: next }
+    atomicWrite(changes, { sync: false })
+  })
 }
 
 // ── Load an existing team by Short ID + PIN ────────────────────
 export async function loadTeamByShortId(shortId, pin) {
+  const owner = selected()
   const client = getSupabase()
   if (!client) throw new Error('Cloud sync not configured')
   const { data: team, error } = await client
@@ -151,8 +202,10 @@ export async function loadTeamByShortId(shortId, pin) {
   if (error || !team) throw new Error('Team not found — check your Team ID.')
   const inputHash = await hashPin(pin)
   if (inputHash !== team.pin_hash) throw new Error('Wrong PIN.')
-  await pullAllData(team.id)
-  return { teamId: team.id, shortId: team.short_id, name: team.name, division: team.division }
+  if (selected() !== owner) throw new Error('Team changed. Please try again.')
+  const config = { teamId: team.id, shortId: team.short_id, name: team.name, division: team.division }
+  await pullAllData(team.id, { config, pin })
+  return config
 }
 
 // ── Look up a team by Short ID, no PIN ────────────────────────
@@ -204,14 +257,14 @@ export async function createTeam({ name, division, pin }) {
 // ── Load team data for viewer mode (no PIN required) ──────────
 // Returns { teamName, sft_games, sft_roster, sft_schedule, ... }
 // Does NOT write to localStorage — ViewerPage uses this data directly.
-export async function loadViewerData(shortId) {
+export async function loadViewerData(shortId, { teamId } = {}) {
   const client = getSupabase()
   if (!client) throw new Error('Cloud sync not configured')
 
   const { data: team, error: teamError } = await client
     .from('teams')
     .select('id, name, short_id')
-    .eq('short_id', shortId.trim().toUpperCase())
+    .eq(teamId ? 'id' : 'short_id', teamId || shortId.trim().toUpperCase())
     .single()
   if (teamError || !team) throw new Error('Team not found — check the link.')
 

@@ -6,7 +6,7 @@ const OUTCOME_GUIDE = [
   { code: '2B',  label: 'Double',           desc: 'Hit the ball and safely reached 2nd base.' },
   { code: '3B',  label: 'Triple',           desc: 'Hit the ball and safely reached 3rd base.' },
   { code: 'HR',  label: 'Home Run',         desc: 'Hit over/to the fence — batter runs all bases and scores.' },
-  { code: 'BB',  label: 'Walk',             desc: '4 balls — co-ed rule: SBH walks to 1st, BBH walks straight to 2nd (deters pitchers from intentionally walking the male). Doesn\'t count as an at-bat.' },
+  { code: 'BB',  label: 'Walk',             desc: 'Four balls. BBH advances to first base and SBH advances directly to second base. A walk does not count as an at-bat.' },
   { code: 'K',   label: 'Strikeout',        desc: '3 strikes and the batter is out. Catcher auto-gets the putout (PO).' },
   { code: 'F',   label: 'Flyout',           desc: 'Batter hit the ball in the air and a fielder caught it before it bounced.' },
   { code: 'G',   label: 'Groundout',        desc: 'Batter hit a ground ball and was thrown out at first (or another base).' },

@@ -1,8 +1,9 @@
+import { beforeEach } from 'vitest'
 import '@testing-library/jest-dom'
 
 // Polyfill localStorage for jsdom if not available
 if (typeof localStorage === 'undefined') {
-  global.localStorage = {
+  globalThis.localStorage = {
     data: {},
     getItem(key) {
       return this.data[key] || null

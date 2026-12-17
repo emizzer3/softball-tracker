@@ -1,3 +1,9 @@
+import BetaUsage from './components/BetaUsage'
+import { betaCloudEnabled, flushBetaActivity, queueBetaActivity } from './betaActivity'
+import { newBetaPractice, sampleSeason, webBetaEnabled } from './webBeta'
+import { atomicWrite } from './persistence'
+import { createActiveGame } from './scoring'
+import { getQueue, getConflicts } from './outbox'
 import { useState, useEffect } from 'react'
 import AdminPage from './pages/AdminPage'
 import GameSetupPage from './pages/GameSetupPage'
@@ -6,122 +12,16 @@ import ScoresheetPage from './pages/ScoresheetPage'
 import SummaryPage from './pages/SummaryPage'
 import SeasonStatsPage from './pages/SeasonStatsPage'
 import OnboardingPage from './pages/OnboardingPage'
+import TeamAccessPage, { TeamMembershipForm } from './pages/TeamAccessPage'
+import { teamAuthEnabled } from './teamAccess'
 import CloudConnectPage from './pages/CloudConnectPage'
 import ViewerPage from './pages/ViewerPage'
-import { saveGame, getActiveGame, clearActiveGame, getSchedule, saveSetupDraft, getSetupDraft, getAllSetupDrafts, getTeamConfig, setTeamConfig, getDivision } from './storage'
-import { pushKey, pullAllData, flushQueue, loadViewerData } from './sync'
-import { Settings, Plus, BarChart2, CalendarDays, ChevronRight } from 'lucide-react'
+import { beginGame, getActiveGame, finishGame, saveSetupDraft, getSetupDraft, getTeamConfig, setTeamConfig, getDivision } from './storage'
+import { pullAllData, flushQueue, loadViewerData } from './sync'
+import Clubhouse from './pages/Clubhouse'
+import { House, CalendarDays, ChartNoAxesCombined, UsersRound, Diamond } from 'lucide-react'
 
-const P = { HOME: 'home', ADMIN: 'admin', SETUP: 'setup', TRACKER: 'tracker', SCORESHEET: 'scoresheet', SUMMARY: 'summary', SEASON: 'season' }
-
-function HomePage({ onNav, onFixtureClick }) {
-  const activeGame = getActiveGame()
-  const upcoming = getSchedule().filter(g => g.date >= new Date().toISOString().split('T')[0]).slice(0, 3)
-  const drafts = getAllSetupDrafts()
-
-  return (
-    <div className="max-w-lg mx-auto p-4 pb-24">
-      <div className="text-center py-6">
-        {/* Generic softball logo — inline SVG so it's crisp at any size */}
-        <svg
-          viewBox="0 0 100 100"
-          className="w-24 h-24 mx-auto mb-3 drop-shadow-sm"
-          aria-label="Softball Tracker"
-        >
-          {/* Ball */}
-          <circle cx="50" cy="50" r="42" fill="#fef3c7" stroke="#1e40af" strokeWidth="2.5" />
-          {/* Two arcing stitch lines — classic softball look */}
-          <path
-            d="M 18 32 Q 50 56 82 32"
-            stroke="#dc2626" strokeWidth="2" fill="none" strokeLinecap="round"
-            strokeDasharray="3 4"
-          />
-          <path
-            d="M 18 68 Q 50 44 82 68"
-            stroke="#dc2626" strokeWidth="2" fill="none" strokeLinecap="round"
-            strokeDasharray="3 4"
-          />
-        </svg>
-        <h1 className="text-2xl font-black tracking-tight text-gray-800">Softball Tracker</h1>
-        <p className="text-gray-400 text-xs mt-0.5">Mixed recreational slow-pitch</p>
-      </div>
-
-      <div className="space-y-3">
-        {activeGame && (
-          <button onClick={() => onNav(P.TRACKER, activeGame)} className="card w-full text-left flex items-center gap-3 border-2 border-amber-400 bg-amber-50">
-            <span className="text-3xl">▶️</span>
-            <div>
-              <p className="font-bold text-amber-800">Resume Game</p>
-              <p className="text-xs text-amber-700">{activeGame.setup?.away} @ {activeGame.setup?.home} · In progress</p>
-            </div>
-          </button>
-        )}
-
-        {upcoming.length > 0 && (
-          <div className="card p-3">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1">
-              <CalendarDays size={12} /> Upcoming
-            </p>
-            <ul className="space-y-2">
-              {upcoming.map(g => {
-                const hasDraft = !!drafts[`fixture-${g.id}`]
-                return (
-                  <li key={g.id}
-                    onClick={() => onFixtureClick(g)}
-                    className="flex items-center gap-2 cursor-pointer hover:bg-blue-50 active:bg-blue-100 rounded-lg transition-colors -mx-1 px-1 py-0.5"
-                  >
-                    <div className="text-center bg-blue-50 rounded px-2 py-1 min-w-10 shrink-0">
-                      <p className="text-xs font-bold text-blue-700">{new Date(g.date + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</p>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold truncate flex items-center gap-1.5">
-                        vs {g.opponent}
-                        {hasDraft && (
-                          <span className="text-[10px] bg-emerald-100 text-emerald-700 font-bold px-1.5 py-0.5 rounded-full">📝 Setup saved</span>
-                        )}
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        {g.location === 'Home' ? '🏠 Home' : g.location === 'Away' ? '✈️ Away' : ''}
-                        {g.pitch ? (g.location ? ' · ' : '') + `Pitch ${g.pitch}` : ''}
-                        {g.time ? ((g.location || g.pitch) ? ' · ' : '') + g.time : ''}
-                      </p>
-                    </div>
-                    <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded shrink-0">{g.gameType || 'Game'}</span>
-                    <ChevronRight size={14} className="text-gray-300 shrink-0" />
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
-        )}
-
-        <button onClick={() => onNav(P.SETUP)} className="card w-full text-left flex items-center gap-3 hover:bg-gray-50 transition-colors">
-          <Plus size={28} className="text-green-600 shrink-0" />
-          <div>
-            <p className="font-bold">New Game</p>
-            <p className="text-xs text-gray-500">Set up teams, players, and batting order</p>
-          </div>
-        </button>
-
-        <button onClick={() => onNav(P.SEASON)} className="card w-full text-left flex items-center gap-3 hover:bg-gray-50 transition-colors">
-          <BarChart2 size={28} className="text-blue-600 shrink-0" />
-          <div>
-            <p className="font-bold">Season Stats</p>
-            <p className="text-xs text-gray-500">Cumulative stats and game history</p>
-          </div>
-        </button>
-
-        <button onClick={() => onNav(P.ADMIN)} className="card w-full text-left flex items-center gap-3 hover:bg-gray-50 transition-colors">
-          <Settings size={28} className="text-gray-500 shrink-0" />
-          <div>
-            <p className="font-bold">Admin · Roster</p>
-            <p className="text-xs text-gray-500">Manage players, league settings · PIN required</p>
-          </div>
-        </button>
-      </div>
-    </div>
-  )
-}
+const P = { HOME: 'home', GAMES: 'games', ADMIN: 'admin', SETUP: 'setup', TRACKER: 'tracker', SCORESHEET: 'scoresheet', SUMMARY: 'summary', SEASON: 'season' }
 
 // Auto-migrate existing installs: if roster data exists but no team config,
 // silently create the Renegades config so the onboarding wizard is skipped.
@@ -141,6 +41,18 @@ function initAndMigrate() {
 }
 
 export default function App() {
+  if (webBetaEnabled && new URLSearchParams(location.search).has('sample-stats')) {
+    return <ViewerPage data={sampleSeason} sample />
+  }
+  if (!teamAuthEnabled) return <ScoringApp />
+  return (
+    <TeamAccessPage renderScoring={(access, connect, disconnect) => (
+      <ScoringApp key={access?.teamId ?? 'local'} secureCloud={{ access, connect, disconnect }} />
+    )} />
+  )
+}
+
+function ScoringApp({ secureCloud }) {
   const [onboarded, setOnboarded] = useState(initAndMigrate)
   // Intentional: existing users who haven't set up cloud sync will see CloudConnectPage
   // on their first load after this update. They can choose to connect or skip (local-only).
@@ -150,40 +62,76 @@ export default function App() {
     return !!getTeamConfig()?.teamId || !!getActiveGame()
   })
 
-  // Pull latest data from Supabase on mount (background, no reload).
-  // Keeps local cache fresh across devices. Safe for Phase 2 because only one manager
-  // writes at a time — no concurrent-edit conflicts. Phase 3 adds a write queue.
-  useEffect(() => {
-    const teamId = getTeamConfig()?.teamId
-    if (teamId && teamId !== 'local') {
-      pullAllData(teamId).catch(console.warn)
-    }
-  }, [])
-
   const [isOnline, setIsOnline] = useState(() => navigator.onLine)
-
+  const [syncNotice, setSyncNotice] = useState('')
+  const [saveError, setSaveError] = useState('')
+  const teamId = secureCloud ? secureCloud.access?.teamId : getTeamConfig()?.teamId
+  const requiresAuth = Boolean(secureCloud)
   useEffect(() => {
-    function handleOnline() {
-      setIsOnline(true)
-      flushQueue().catch(console.warn)
+    if (betaCloudEnabled && isOnline && teamId) flushBetaActivity(teamId).catch(() => {})
+  }, [isOnline, teamId])
+
+  const [practiceShare, setPracticeShare] = useState('')
+  const canManage = !secureCloud?.access || ['owner', 'manager'].includes(secureCloud.access.role)
+  useEffect(() => {
+    let disposed = false
+    let timer
+    const cloud = teamId && teamId !== 'local'
+    function status() {
+      if (disposed) return
+      const conflicts = getConflicts(teamId)
+      const count = getQueue(teamId).length
+      setSyncNotice(conflicts.length
+        ? 'Cloud conflict. Local changes kept. Export a backup before switching teams.'
+        : count ? 'Saved on this device. Cloud update pending.' : '')
     }
-    function handleOffline() { setIsOnline(false) }
-    window.addEventListener('online', handleOnline)
-    window.addEventListener('offline', handleOffline)
+    async function retry(refresh) {
+      try {
+        if (refresh && cloud) await pullAllData(teamId)
+        if (!disposed && (cloud || !requiresAuth)) await flushQueue()
+        status()
+      } catch {
+        if (!disposed) setSyncNotice('Cloud unavailable. Check your connection and retry.')
+      }
+    }
+    function pending() {
+      status()
+      clearTimeout(timer)
+      if (navigator.onLine) timer = setTimeout(() => retry(false), 500)
+    }
+    function online() { setIsOnline(true); retry(true) }
+    function offline() { setIsOnline(false) }
+    function failed() { setSaveError('Save failed. Check available space before retrying.') }
+    if (cloud && navigator.onLine) retry(true)
+    const interval = cloud && setInterval(() => {
+      if (navigator.onLine && getQueue(teamId).length) retry(true)
+    }, 60000)
+    window.addEventListener('softball-pending', pending)
+    window.addEventListener('softball-save-failed', failed)
+    window.addEventListener('online', online)
+    window.addEventListener('offline', offline)
     return () => {
-      window.removeEventListener('online', handleOnline)
-      window.removeEventListener('offline', handleOffline)
+      disposed = true
+      clearTimeout(timer)
+      clearInterval(interval)
+      window.removeEventListener('softball-pending', pending)
+      window.removeEventListener('softball-save-failed', failed)
+      window.removeEventListener('online', online)
+      window.removeEventListener('offline', offline)
     }
-  }, [])
+  }, [teamId, requiresAuth])
 
   const [page, setPage] = useState(P.HOME)
+  useEffect(() => {
+    document.documentElement.scrollTop = 0
+  }, [page])
   const [currentSetup, setCurrentSetup] = useState(null)
   const [savedState, setSavedState] = useState(null)
   const [finishedGame, setFinishedGame] = useState(null)
   const [draftKey, setDraftKey] = useState('default')
 
   // ── Viewer mode (?view=SHORT_ID) ───────────────────────────
-  const [viewerShortId] = useState(() => new URLSearchParams(window.location.search).get('view'))
+  const [viewerShortId] = useState(() => secureCloud ? null : new URLSearchParams(window.location.search).get('view'))
   const [viewerData, setViewerData] = useState(null)
   const [viewerError, setViewerError] = useState(null)
   const [viewerLoading, setViewerLoading] = useState(!!viewerShortId)
@@ -191,7 +139,7 @@ export default function App() {
   // ── Join via invite link (?join=SHORT_ID) ──────────────────
   // Sends a new scorer straight into CloudConnectPage's join mode, skipping
   // onboarding — they have no team of their own to name.
-  const [joinShortId] = useState(() => new URLSearchParams(window.location.search).get('join'))
+  const [joinShortId] = useState(() => secureCloud ? null : new URLSearchParams(window.location.search).get('join'))
   const [joinConfirmed, setJoinConfirmed] = useState(false)
   const [joinDismissed, setJoinDismissed] = useState(false)
 
@@ -292,22 +240,17 @@ export default function App() {
   }
 
   if (!onboarded) {
-    return <OnboardingPage onComplete={() => setOnboarded(true)} />
+    return <OnboardingPage onComplete={() => {
+      if (import.meta.env.VITE_WEB_BETA === 'true') {
+        setTeamConfig({ ...getTeamConfig(), teamId: 'local' })
+        setCloudConnected(true)
+      }
+      setOnboarded(true)
+    }} />
   }
 
-  if (!cloudConnected) {
+  if (!secureCloud && !cloudConnected) {
     return <CloudConnectPage onComplete={() => setCloudConnected(true)} />
-  }
-
-  function handleNav(p, data) {
-    if (p === P.TRACKER && data?.setup) {
-      setCurrentSetup(data.setup)
-      setSavedState(data)
-    }
-    if (p === P.SETUP) {
-      setDraftKey('default')
-    }
-    setPage(p)
   }
 
   function handleFixtureSetup(fixture) {
@@ -342,9 +285,38 @@ export default function App() {
   }
 
   function handleGameStart(setup) {
+    if (getActiveGame()) {
+      setSaveError('Resume the game already in progress before starting another.')
+      return
+    }
+    const snapshot = createActiveGame(setup)
+    try { beginGame(snapshot, draftKey) } catch { return }
     setCurrentSetup(setup)
-    setSavedState(null)
+    setSavedState(snapshot)
     setPage(P.TRACKER)
+  }
+
+  function startCloudPractice() {
+    const practice = newBetaPractice()
+    try { beginGame(practice, 'beta-practice') } catch {
+      setSaveError('Resume the game already in progress before starting practice.')
+      return
+    }
+    setCurrentSetup(practice.setup)
+    setSavedState(practice)
+    setPage(P.TRACKER)
+  }
+
+  async function sharePractice(game) {
+    try {
+      if (!queueBetaActivity(teamId, 'practice_saved', game)) return
+      setPracticeShare(navigator.onLine ? 'Sending practice result…' : 'Practice result queued for when you reconnect.')
+      if (!navigator.onLine) return
+      await flushBetaActivity(teamId)
+      setPracticeShare('Practice result shared.')
+    } catch {
+      setPracticeShare('Practice result will retry when you next reopen the beta online.')
+    }
   }
 
   function handleGameEnd(completedGame) {
@@ -354,9 +326,26 @@ export default function App() {
     const theirScore = weAreHome !== false ? awayScore : homeScore
     const result = ourScore > theirScore ? 'W' : ourScore < theirScore ? 'L' : 'D'
     const gameWithResult = { ...completedGame, result }
-    saveGame(gameWithResult)
-    pushKey('sft_games').catch(console.warn)
-    clearActiveGame()
+    try {
+      if (betaCloudEnabled && teamId && gameWithResult.practice && gameWithResult.betaSubmission) {
+        if (getActiveGame()?.setup?.id !== gameWithResult.id) throw new Error('A different game is active.')
+        atomicWrite({ sft_active_game: null, sft_beta_last_practice: gameWithResult }, { sync: false })
+        setPracticeShare('')
+      } else {
+        finishGame(gameWithResult)
+        if (betaCloudEnabled && teamId && !gameWithResult.practice) {
+          try {
+            queueBetaActivity(teamId, 'game_saved')
+            flushBetaActivity(teamId).catch(() => {})
+          } catch {
+            // Optional usage reporting must never break scoring or team sync.
+          }
+        }
+      }
+    } catch {
+      setSaveError('Game could not be finalised. Keep this screen open and retry.')
+      return
+    }
     setFinishedGame(gameWithResult)
     setCurrentSetup(null)
     setPage(P.SCORESHEET)
@@ -386,13 +375,47 @@ export default function App() {
 
   return (
     <>
+      {saveError && <div role="alert" className="bg-red-100 text-red-900 p-2">
+        {saveError} <button className="underline" onClick={() => setSaveError('')}>Dismiss</button>
+      </div>}
+      {isOnline && syncNotice && <div role="status" className="bg-amber-100 text-amber-950 p-2 text-sm">
+        {syncNotice}
+      </div>}
       {!isOnline && (
-        <div className="fixed top-0 left-0 right-0 z-50 bg-amber-500 text-white text-xs text-center py-1 font-semibold">
-          Offline — changes will sync when reconnected
+        <div className="bg-amber-100 text-amber-950 text-xs text-center py-1 font-semibold">
+          Offline — cloud sync unavailable
         </div>
       )}
-      {page === P.HOME       && <HomePage onNav={handleNav} onFixtureClick={handleFixtureSetup} />}
-      {page === P.ADMIN      && <AdminPage onBack={() => setPage(P.HOME)} />}
+      {secureCloud && page === P.HOME && (
+        <div className="max-w-lg mx-auto px-4 pt-2">
+          <button className="btn btn-ghost btn-md" onClick={secureCloud.access ? secureCloud.disconnect : secureCloud.connect}>
+            {secureCloud.access ? 'Sign out of team' : 'Sign in to a team'}
+          </button>
+          {betaCloudEnabled && secureCloud.access && (
+            <>
+              <BetaUsage access={secureCloud.access} />
+              <button className="btn btn-outline btn-md mb-2" onClick={startCloudPractice}>Start a beta practice inning</button>
+            </>
+          )}
+        </div>
+      )}
+      {webBetaEnabled && [P.HOME, P.TRACKER].includes(page) && (
+        <div className="max-w-lg mx-auto px-4">
+          <a className="btn btn-ghost btn-md" href="?sample-stats">Explore sample stats</a>
+        </div>
+      )}
+      {(page === P.HOME || page === P.GAMES) && <Clubhouse
+        gamesOnly={page === P.GAMES} onStart={handleTrackerTab}
+        onFixture={handleFixtureSetup} onStats={() => setPage(P.SEASON)}
+        onTeam={() => setPage(canManage ? P.ADMIN : P.SEASON)} onGames={() => setPage(P.GAMES)}
+        onGame={game => { setFinishedGame(game); setPage(P.SCORESHEET) }}
+      />}
+      {page === P.ADMIN && canManage && <>
+        {secureCloud?.access && <div className="max-w-lg mx-auto px-4 pt-4">
+          <TeamMembershipForm access={secureCloud.access} onSignOut={secureCloud.disconnect} />
+        </div>}
+        <AdminPage onBack={() => setPage(P.HOME)} secureCloud={Boolean(secureCloud)} />
+      </>}
       {page === P.SETUP      && <GameSetupPage draftKey={draftKey} onStart={handleGameStart} onBack={() => setPage(P.HOME)} />}
       {page === P.TRACKER    && currentSetup && (
         <TrackerPage setup={currentSetup} savedState={savedState} onEnd={handleGameEnd} onBack={() => setPage(P.HOME)} />
@@ -403,6 +426,14 @@ export default function App() {
           <p className="font-semibold text-lg mb-1">No game in progress</p>
           <p className="text-sm mb-6">Set up a new game first, then come back here to track it.</p>
           <button onClick={() => { setDraftKey('default'); setPage(P.SETUP) }} className="btn btn-primary btn-md">Go to Setup</button>
+        </div>
+      )}
+      {betaCloudEnabled && teamId && page === P.SCORESHEET && finishedGame?.practice && finishedGame.betaSubmission && (
+        <div className="card mx-auto max-w-lg my-2">
+          <p className="text-sm mb-2">Practice only. Send its final score, innings and at-bat count to the beta project. No player details are included.</p>
+          <button className="btn btn-outline btn-md" disabled={Boolean(practiceShare)}
+            onClick={() => sharePractice(finishedGame)}>Share practice result</button>
+          {practiceShare && <p role="status">{practiceShare}</p>}
         </div>
       )}
       {page === P.SCORESHEET && finishedGame && (
@@ -427,24 +458,19 @@ export default function App() {
       )}
 
       {showNav && (
-        <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 flex justify-around z-40 no-print pb-safe">
+        <nav className="club-nav no-print" aria-label="Main">
           {[
-            { p: P.HOME,    icon: '⚾',                   label: 'Home',    action: () => setPage(P.HOME) },
-            { p: P.SETUP,   icon: <Plus size={20} />,     label: 'Setup',   action: () => { setDraftKey('default'); setPage(P.SETUP) } },
-            { p: P.TRACKER, icon: <span className="relative inline-block">
-                🎮
-                {hasActiveGame && <span className="absolute -top-0.5 -right-1.5 w-2 h-2 bg-green-500 rounded-full border border-white" />}
-              </span>,                                     label: 'Tracker', action: handleTrackerTab },
-            { p: P.SEASON,  icon: <BarChart2 size={20} />,label: 'Stats',   action: () => setPage(P.SEASON) },
-            { p: P.ADMIN,   icon: <Settings size={20} />, label: 'Admin',   action: () => setPage(P.ADMIN) },
-          ].map(({ p, icon, label, action }) => (
-            <button
-              key={p}
-              onClick={action}
-              className={`flex flex-col items-center py-2 px-3 text-xs font-medium transition-colors ${page === p ? 'text-blue-600' : 'text-gray-500'}`}
-            >
-              <span className="mb-0.5">{icon}</span>
-              {label}
+            [P.HOME, House, 'Home'],
+            [P.GAMES, CalendarDays, 'Games'],
+            [P.TRACKER, Diamond, hasActiveGame ? 'Resume' : 'Score'],
+            [P.SEASON, ChartNoAxesCombined, 'Stats'],
+            ...(canManage ? [[P.ADMIN, UsersRound, 'Team']] : []),
+          ].map(([key, Icon, label]) => (
+            <button key={key} data-tab={key}
+              aria-current={(page === P.SETUP ? P.TRACKER : page) === key ? 'page' : undefined}
+              onClick={key === P.TRACKER ? handleTrackerTab : () => setPage(key)}>
+              <Icon size={22} aria-hidden="true" />
+              {key === P.TRACKER && page === P.TRACKER ? 'Scoring' : label}
             </button>
           ))}
         </nav>

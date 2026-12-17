@@ -1,6 +1,10 @@
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import ScoresheetPage from '../pages/ScoresheetPage'
+
+import SummaryPage from '../pages/SummaryPage'
+
+afterEach(() => vi.unstubAllGlobals())
 
 const minimalGame = {
   id: 'g1',
@@ -72,4 +76,41 @@ describe('ScoresheetPage share', () => {
     await waitFor(() => expect(screen.getByText(/copied/i)).toBeInTheDocument())
     vi.unstubAllGlobals()
   })
+})
+
+it('uses the same team totals in a timed away-game scoresheet and report', () => {
+  const game = {
+    ...minimalGame, weAreHome: false, timed: true, innings: 99,
+    atBats: [
+      { id: '1', batter: 'Alice', inning: 1, outcome: 'HR', rbi: 1 },
+      { id: '2', batter: 'Subbed out', inning: 2, outcome: 'K' },
+      { id: '3', batter: 'Bulls', inning: 3, outcome: '1B', rbi: 1, isOpponent: true },
+    ],
+    playLog: [{ type: 'putout', fielder: 'Fielding sub', inning: 3 }],
+    inningScores: Array.from({ length: 99 }, () => ({ home: 0, away: 0 })),
+  }
+  const sheet = render(<ScoresheetPage game={game} />)
+  expect(screen.getByText('Final: 5–8', { exact: false })).toBeInTheDocument()
+  const batting = screen.getAllByRole('table')[1]
+  expect(within(batting).getAllByRole('columnheader')).toHaveLength(11)
+  expect(within(batting).getByText('Subbed out')).toBeInTheDocument()
+  expect(screen.getByText('Fielding sub')).toBeInTheDocument()
+  const cells = within(within(batting).getByRole('row', { name: /TOTALS/ })).getAllByRole('cell')
+  expect(cells.slice(-7).map(cell => cell.textContent)).toEqual(['2', '1', '5', '1', '0', '1', '.500'])
+  sheet.unmount()
+
+  render(<SummaryPage game={game} />)
+  expect(screen.getByText('Hits', { exact: true }).parentElement.textContent).toBe('Hits1')
+  expect(screen.getByText('Fielding sub')).toBeInTheDocument()
+})
+
+it('offers manual copy if both sharing and clipboard fail', async () => {
+  vi.stubGlobal('navigator', {
+    share: vi.fn().mockRejectedValue(new Error('Unavailable')),
+    clipboard: { writeText: vi.fn().mockRejectedValue(new Error('Denied')) },
+  })
+  render(<ScoresheetPage game={minimalGame} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Share' }))
+  expect((await screen.findByRole('textbox', { name: 'Copy game report' })).value).toContain('Final: 5–8')
+  expect(screen.queryByText('Copied!')).not.toBeInTheDocument()
 })

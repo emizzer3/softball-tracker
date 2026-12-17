@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 
 vi.mock('../sync', () => ({
   createTeam: vi.fn(),
@@ -27,13 +26,13 @@ describe('App cloud gate', () => {
   it('shows normal app when teamId is "local"', () => {
     setTeamConfig({ name: 'Test FC', division: 'Div 1', setupComplete: true, teamId: 'local' })
     render(<App />)
-    expect(screen.getByText(/softball tracker/i)).toBeInTheDocument()
+    expect(screen.getByText(/dugout relay/i)).toBeInTheDocument()
     expect(screen.queryByText(/set up cloud sync/i)).not.toBeInTheDocument()
   })
 
   it('shows normal app when teamId is a real UUID', () => {
     setTeamConfig({ name: 'Test FC', division: 'Div 1', setupComplete: true, teamId: 'some-uuid' })
     render(<App />)
-    expect(screen.getByText(/softball tracker/i)).toBeInTheDocument()
+    expect(screen.getByText(/dugout relay/i)).toBeInTheDocument()
   })
 })

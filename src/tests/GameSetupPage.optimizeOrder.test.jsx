@@ -17,7 +17,7 @@ function reachStep3(playersInClickOrder) {
   fireEvent.change(screen.getByPlaceholderText('Opponent name…'), { target: { value: 'Opponents' } })
   fireEvent.click(screen.getByText('Confirm Details'))
   playersInClickOrder.forEach(name => fireEvent.click(screen.getByText(name)))
-  fireEvent.click(screen.getByText('🔒 Lock Players'))
+  fireEvent.click(screen.getByText('Lock Players'))
 }
 
 describe('GameSetupPage — Optimize Order button', () => {
@@ -32,7 +32,7 @@ describe('GameSetupPage — Optimize Order button', () => {
     reachStep3(['Zoe', 'Amy'])
     expect(getVisibleOrder()).toEqual(['Zoe', 'Amy'])
 
-    fireEvent.click(screen.getByText('🧠 Optimize Order'))
+    fireEvent.click(screen.getByText('Optimize Order'))
 
     expect(getVisibleOrder()).toEqual(['Amy', 'Zoe'])
   })

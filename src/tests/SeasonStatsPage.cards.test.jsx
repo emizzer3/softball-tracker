@@ -32,7 +32,7 @@ describe('SeasonStatsPage — Cards tab', () => {
 
   it('renders one card preview per player, alphabetically, when Cards tab is selected', () => {
     render(<SeasonStatsPage onHome={() => {}} onViewGame={() => {}} />)
-    fireEvent.click(screen.getByText('🃏 Cards'))
+    fireEvent.click(screen.getByText('Cards'))
     const cardButtons = screen.getAllByRole('button', { name: /^View .*'s card$/ })
     expect(cardButtons).toHaveLength(2)
     expect(cardButtons[0]).toHaveAccessibleName("View Alice's card")
@@ -41,7 +41,7 @@ describe('SeasonStatsPage — Cards tab', () => {
 
   it('opens PlayerCardModal for the tapped player', () => {
     render(<SeasonStatsPage onHome={() => {}} onViewGame={() => {}} />)
-    fireEvent.click(screen.getByText('🃏 Cards'))
+    fireEvent.click(screen.getByText('Cards'))
     fireEvent.click(screen.getByRole('button', { name: "View Bob's card" }))
     expect(screen.getByText("Bob's Card")).toBeInTheDocument()
   })

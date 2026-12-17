@@ -37,7 +37,7 @@ describe('Team tab — situational hitting', () => {
       },
     })
     render(<SeasonStatsPage onHome={() => {}} onViewGame={() => {}} />)
-    fireEvent.click(screen.getByText('🎯 Team'))
+    fireEvent.click(screen.getByText('Team'))
     expect(screen.getByText('.400')).toBeInTheDocument()
     expect(screen.getByText('4.5')).toBeInTheDocument()
     expect(screen.getByText('3')).toBeInTheDocument()
@@ -54,7 +54,7 @@ describe('Team tab — situational hitting', () => {
       },
     })
     render(<SeasonStatsPage onHome={() => {}} onViewGame={() => {}} />)
-    fireEvent.click(screen.getByText('🎯 Team'))
+    fireEvent.click(screen.getByText('Team'))
     expect(screen.getByText('Clutch Hitting (RISP)')).toBeInTheDocument()
     const rows = screen.getAllByRole('row')
     expect(rows[1]).toHaveTextContent('Alice')
@@ -64,14 +64,14 @@ describe('Team tab — situational hitting', () => {
   it('shows an empty state when no RISP at-bats have been recorded yet', () => {
     setupMocks()
     render(<SeasonStatsPage onHome={() => {}} onViewGame={() => {}} />)
-    fireEvent.click(screen.getByText('🎯 Team'))
+    fireEvent.click(screen.getByText('Team'))
     expect(screen.getByText('No runners in scoring position yet this season')).toBeInTheDocument()
   })
 
   it('shows the LOB caveat caption', () => {
     setupMocks()
     render(<SeasonStatsPage onHome={() => {}} onViewGame={() => {}} />)
-    fireEvent.click(screen.getByText('🎯 Team'))
-    expect(screen.getByText(/caught-stealing\/pickoff/)).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Team'))
+    expect(screen.getByText(/runner makes the final out/)).toBeInTheDocument()
   })
 })

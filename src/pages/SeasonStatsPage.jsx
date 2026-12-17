@@ -1,7 +1,12 @@
+import { runNote } from '../runs'
+import SeasonFilters from '../components/SeasonFilters'
+import { filterSeasonGames } from '../seasonFilters'
+import './season.css'
+import FieldSurface from '../components/FieldSurface'
 import { useState } from 'react'
 import { Trophy, Calendar, Home, Trash2, BookOpen, X } from 'lucide-react'
 import PlayerCardModal, { CardFront } from '../components/PlayerCardModal'
-import { getGames, computeSeasonStats, computePlayerGameLog, deleteGame, getSeasonRecord, computeRunsPerGame, computeGroupStats, computeSituationalStats, computePlayerCard } from '../storage'
+import { getGames, computeSeasonStats, computePlayerGameLog, deleteGame, getRoster, getSeasonRecord, computeRunsPerGame, computeGroupStats, computeSituationalStats, computePlayerCard } from '../storage'
 
 const STAT_TIPS = {
   G:    { label: 'Games',           desc: 'Number of games this player batted in.' },
@@ -12,7 +17,7 @@ const STAT_TIPS = {
   '3B': { label: 'Triples',         desc: 'Times the batter reached 3rd base on a hit.' },
   HR:   { label: 'Home Runs',       desc: 'Times the batter hit the ball over/to the fence and ran all bases.' },
   RBI:  { label: 'Runs Batted In',  desc: 'Runs that scored because of this batter\'s hit. Includes runners on base when you hit.' },
-  BB:   { label: 'Walks',           desc: 'Times the pitcher threw 4 balls — batter walked to first base.' },
+  BB:   { label: 'Walks',           desc: 'Walks awarded after four balls. Each counts as a plate appearance but does not count as an at-bat.' },
   K:    { label: 'Strikeouts',      desc: 'Times the batter got 3 strikes and was called out.' },
   AVG:  { label: 'Batting Average', desc: 'Hits ÷ At Bats. A .300 average means getting a hit 30% of the time. League average is typically .250.' },
   OBP:  { label: 'On-Base %',       desc: 'Hits + Walks ÷ (At Bats + Walks). How often the batter gets on base. .350+ is great.' },
@@ -87,30 +92,64 @@ function StatGuideSheet({ onClose }) {
   )
 }
 
-function PlayerDetailModal({ name, onClose }) {
-  const log = computePlayerGameLog(name)
-  const totals = log.reduce(
-    (acc, g) => ({ AB: acc.AB + g.AB, H: acc.H + g.H, HR: acc.HR + g.HR, RBI: acc.RBI + g.RBI, BB: acc.BB + g.BB, K: acc.K + g.K }),
-    { AB: 0, H: 0, HR: 0, RBI: 0, BB: 0, K: 0 }
-  )
-  const seasonAvg = totals.AB > 0 ? (totals.H / totals.AB).toFixed(3).replace(/^0/, '') : '.000'
+function PlayerDetailModal({ stats, games, roster, scope, onClose, onCard }) {
+  const { name } = stats
+  const log = computePlayerGameLog(name, games)
+  const card = computePlayerCard(name, games, roster)
+  const overview = [
+    ['Batting average', stats.AVG],
+    ['On-base percentage', stats.OBP],
+    ['Slugging percentage', stats.SLG],
+  ]
+  const totals = [
+    ['Games batted', stats.G], ['At-bats', stats.AB], ['Hits', stats.H],
+    ['Home runs', stats.HR], ['RBI', stats.RBI], ['Walks', stats.BB],
+    ['Runs', stats.R + (stats.estimatedRuns ? '*' : '')], ['Strikeouts', stats.K],
+  ]
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-end z-50" onClick={onClose}>
-      <div className="bg-white rounded-t-2xl w-full p-4 max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-bold text-base">{name}'s Stats</h3>
-          <button onClick={onClose} aria-label="Close" className="btn btn-ghost btn-sm p-1"><X size={18} /></button>
+    <div className="fixed inset-0 bg-black/50 flex items-end justify-center z-50" onClick={onClose}>
+      <section role="dialog" aria-modal="true" aria-label={name + "'s Stats"}
+        className="bg-white rounded-t-2xl w-full max-w-lg p-4 max-h-[90dvh] overflow-y-auto pb-safe"
+        onClick={event => event.stopPropagation()}
+        onKeyDown={event => { if (event.key === 'Escape') onClose() }}>
+        <div className="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <h2 className="font-bold text-xl break-words">{name}'s Stats</h2>
+            <p className="text-sm text-gray-600">{[scope, card.type].filter(Boolean).join(' · ')}</p>
+          </div>
+          <button autoFocus onClick={onClose} aria-label="Close" className="btn btn-ghost btn-sm"><X size={18} /></button>
         </div>
 
-        {/* Season totals bar */}
-        <div className="flex gap-4 bg-blue-50 rounded-lg p-3 mb-4 text-sm">
-          <div className="text-center"><p className="text-xs text-gray-500">G</p><p className="font-bold">{log.length}</p></div>
-          <div className="text-center"><p className="text-xs text-gray-500">AB</p><p className="font-bold">{totals.AB}</p></div>
-          <div className="text-center"><p className="text-xs text-gray-500">H</p><p className="font-bold">{totals.H}</p></div>
-          <div className="text-center"><p className="text-xs text-gray-500">HR</p><p className="font-bold">{totals.HR}</p></div>
-          <div className="text-center"><p className="text-xs text-gray-500">RBI</p><p className="font-bold">{totals.RBI}</p></div>
-          <div className="text-center"><p className="text-xs text-gray-500">AVG</p><p className="font-bold text-indigo-600">{seasonAvg}</p></div>
+        {stats.estimatedRuns > 0 && <p className="text-xs mb-2">* Includes {stats.estimatedRuns} estimated runs from older games.</p>}
+        <dl aria-label="Batting rates" className="grid grid-cols-3 gap-2 rounded-lg bg-blue-50 p-3 mb-3 text-sm">
+          {overview.map(([label, value]) => (
+            <div key={label} className="flex flex-col-reverse justify-end gap-1">
+              <dt className="text-xs text-gray-600">{label}</dt>
+              <dd className="font-black text-xl tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <dl aria-label="Batting totals" className="grid grid-cols-4 gap-3 mb-4 text-sm">
+          {totals.map(([label, value]) => (
+            <div key={label}><dt className="text-xs text-gray-600">{label}</dt><dd className="font-bold">{value}</dd></div>
+          ))}
+        </dl>
+        <h3 className="font-bold mb-1">Fielding</h3>
+        <dl aria-label="Fielding totals" className="grid grid-cols-3 gap-2 border-y border-gray-200 py-2 mb-4 text-sm">
+          {[['Putouts', stats.PO], ['Assists', stats.A], ['Errors', stats.E]].map(([label, value]) => (
+            <div key={label}><dt>{label}</dt><dd className="font-bold">{value}</dd></div>
+          ))}
+        </dl>
+        {card.spray.dots.length > 0 && (
+          <div className="mb-4">
+            <h3 className="font-bold">Hit locations</h3>
+            <div className="max-w-56 mx-auto"><SprayDiamond dots={card.spray.dots} /></div>
+          </div>
+        )}
+        <div className="flex items-center justify-between mb-2">
+          <h3 className="font-bold">Batting game log</h3>
+          <button onClick={onCard} className="btn btn-outline btn-sm">Player card</button>
         </div>
 
         {/* Per-game table */}
@@ -125,6 +164,7 @@ function PlayerDetailModal({ name, onClose }) {
                   <th className="text-left py-1 px-1">Game</th>
                   <th className="text-center py-1 px-1">Res</th>
                   <th className="text-center py-1 px-1">AB</th>
+                  <th className="text-center py-1 px-1">R</th>
                   <th className="text-center py-1 px-1">H</th>
                   <th className="text-center py-1 px-1">HR</th>
                   <th className="text-center py-1 px-1">RBI</th>
@@ -136,10 +176,11 @@ function PlayerDetailModal({ name, onClose }) {
               <tbody>
                 {log.map(g => (
                   <tr key={g.gameId} className="border-b border-gray-100">
-                    <td className="py-1.5 px-1 whitespace-nowrap">{g.date}</td>
+                    <td className="py-1.5 px-1 whitespace-nowrap">{g.date || 'Undated'}</td>
                     <td className="py-1.5 px-1 text-gray-600 max-w-28 truncate">{g.matchup}</td>
                     <td className={`py-1.5 px-1 text-center font-bold ${g.result === 'W' ? 'text-green-600' : g.result === 'L' ? 'text-red-500' : 'text-gray-500'}`}>{g.result}</td>
                     <td className="py-1.5 px-1 text-center">{g.AB}</td>
+                    <td className="text-center">{g.R}{g.estimatedRuns ? '*' : ''}</td>
                     <td className="py-1.5 px-1 text-center">{g.H}</td>
                     <td className="py-1.5 px-1 text-center">{g.HR || '—'}</td>
                     <td className="py-1.5 px-1 text-center">{g.RBI}</td>
@@ -153,7 +194,7 @@ function PlayerDetailModal({ name, onClose }) {
           </div>
         )}
         <button onClick={onClose} aria-label="Close" className="btn btn-primary btn-md w-full mt-4">Close</button>
-      </div>
+      </section>
     </div>
   )
 }
@@ -164,10 +205,6 @@ const SPRAY_COLORS = {
   'F':  '#ef4444', 'G':  '#dc2626', 'SAC': '#f97316',
   'E':  '#f59e0b', 'FC': '#d97706',
 }
-const FW = 280, FH = 260
-const FH_PT = [140, 250]
-const F1B = [210, 180], F2B = [140, 151], F3B = [70, 180]
-const FLF = [9, 119], FRF = [271, 119]
 
 const OUTCOME_LABELS = { '1B': 'Single', '2B': 'Double', '3B': 'Triple', 'HR': 'Home Run', 'F': 'Flyout', 'G': 'Groundout', 'E': 'Error', 'FC': "FC", 'SAC': 'Sacrifice' }
 
@@ -175,21 +212,8 @@ function SprayDiamond({ dots, label, highlightBatter, onDotTap, selectedIdx }) {
   return (
     <div>
       {label && <p className="text-[10px] text-gray-500 text-center mb-0.5 font-medium truncate">{label}</p>}
-      <svg viewBox={`0 0 ${FW} ${FH}`} className="w-full">
-        <path d={`M ${FH_PT[0]},${FH_PT[1]} L ${FLF[0]},${FLF[1]} A 185,185 0 0,1 ${FRF[0]},${FRF[1]} Z`} fill="#86efac" opacity="0.35" />
-        <circle cx={140} cy={200} r={73} fill="#d4a264" opacity="0.3" />
-        <line x1={FH_PT[0]} y1={FH_PT[1]} x2={FLF[0]} y2={FLF[1]} stroke="#94a3b8" strokeWidth={1.5} strokeDasharray="5 3" />
-        <line x1={FH_PT[0]} y1={FH_PT[1]} x2={FRF[0]} y2={FRF[1]} stroke="#94a3b8" strokeWidth={1.5} strokeDasharray="5 3" />
-        <path d={`M ${FLF[0]},${FLF[1]} A 185,185 0 0,1 ${FRF[0]},${FRF[1]}`} fill="none" stroke="#94a3b8" strokeWidth={1.5} />
-        <line x1={FH_PT[0]} y1={FH_PT[1]} x2={F1B[0]} y2={F1B[1]} stroke="#475569" strokeWidth={1.5} />
-        <line x1={F1B[0]} y1={F1B[1]} x2={F2B[0]} y2={F2B[1]} stroke="#475569" strokeWidth={1.5} />
-        <line x1={F2B[0]} y1={F2B[1]} x2={F3B[0]} y2={F3B[1]} stroke="#475569" strokeWidth={1.5} />
-        <line x1={F3B[0]} y1={F3B[1]} x2={FH_PT[0]} y2={FH_PT[1]} stroke="#475569" strokeWidth={1.5} />
-        <circle cx={140} cy={200} r={9} fill="#c9a87c" stroke="#a07840" strokeWidth={1} />
-        {[F1B, F2B, F3B].map(([bx, by], i) => (
-          <rect key={i} x={bx-6} y={by-6} width={12} height={12} transform={`rotate(45,${bx},${by})`} fill="white" stroke="#475569" strokeWidth={1.5} />
-        ))}
-        <polygon points={`${FH_PT[0]},${FH_PT[1]-9} ${FH_PT[0]-8},${FH_PT[1]-3} ${FH_PT[0]-6},${FH_PT[1]+7} ${FH_PT[0]+6},${FH_PT[1]+7} ${FH_PT[0]+8},${FH_PT[1]-3}`} fill="#64748b" />
+      <svg viewBox="0 0 280 260" className="w-full">
+        <FieldSurface />
         {dots.map((d, i) => {
           const dimmed = highlightBatter && d.batter !== highlightBatter
           const isSelected = selectedIdx === i
@@ -212,8 +236,14 @@ function SprayDiamond({ dots, label, highlightBatter, onDotTap, selectedIdx }) {
   )
 }
 
-export default function SeasonStatsPage({ onHome, onViewGame }) {
-  const [games, setGames] = useState(getGames)
+export default function SeasonStatsPage({ onHome, onViewGame, viewerData }) {
+  const readOnly = Boolean(viewerData)
+  const [localGames, setGames] = useState(() => readOnly ? [] : getGames())
+  const allGames = readOnly ? (viewerData.sft_games ?? []) : localGames
+  const roster = readOnly ? (viewerData.sft_roster ?? []) : getRoster()
+  const [year, setYear] = useState('')
+  const [gameType, setGameType] = useState('')
+  const games = filterSeasonGames(allGames, year, gameType)
   const [activeTab, setActiveTab] = useState('batting')
   const [showGuide, setShowGuide] = useState(false)
   const [sortCol, setSortCol] = useState('AB')
@@ -229,32 +259,51 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
     else { setSortCol(col); setSortAsc(false) }
   }
 
-  const rawStats = computeSeasonStats()
+  function changeScope(nextYear, nextType) {
+    setYear(nextYear)
+    setGameType(nextType)
+    setSelectedPlayer(null)
+    setViewCardPlayer(null)
+    setSprayFilter(null)
+    setSelectedDot(null)
+    setTappedBar(null)
+  }
+
+  const note = runNote(games)
+  const rawStats = computeSeasonStats(games)
   const stats = [...rawStats].sort((a, b) => {
     const av = a[sortCol], bv = b[sortCol]
     if (typeof av === 'string') return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av)
     return sortAsc ? av - bv : bv - av
   })
-  const record = getSeasonRecord()
+  const record = getSeasonRecord(games)
 
   function handleDelete(id) {
+    if (readOnly) return
     if (!confirm('Delete this game record?')) return
     deleteGame(id)
-    setGames(getGames())
+    const remaining = getGames()
+    setGames(remaining)
+    if (year || gameType) {
+      const remainingScope = filterSeasonGames(remaining, year, gameType)
+      if (!remainingScope.length) changeScope('', '')
+    }
   }
 
   const gamesPlayed = record.W + record.L + record.D
 
   return (
-    <div className="max-w-lg mx-auto p-4 pb-24">
+    <div className={readOnly ? "season-dashboard" : "season-view max-w-lg mx-auto p-4 pb-24"}>
       <div className="flex items-center gap-2 mb-4">
-        <button onClick={onHome} className="btn btn-ghost btn-sm"><Home size={14} /> Home</button>
-        <h1 className="text-xl font-bold">📁 Season Stats</h1>
+        {onHome && <button onClick={onHome} className="btn btn-ghost btn-sm"><Home size={14} /> Home</button>}
+        <h1 className="text-xl font-bold">Season Stats</h1>
+        <button onClick={() => setShowGuide(true)} className="btn btn-ghost btn-sm ml-auto"><BookOpen size={16} /> Guide</button>
       </div>
 
+      <SeasonFilters games={allGames} year={year} gameType={gameType} onChange={changeScope} />
       {/* Season record banner */}
       {gamesPlayed > 0 && (
-        <div className="card mb-4 p-3 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-100">
+        <div className="card mb-4 p-3 season-record">
           <p className="text-xs font-semibold text-blue-500 uppercase tracking-wide mb-1">Season Record</p>
           <div className="flex items-center gap-3">
             <span className="text-2xl font-black text-green-600">{record.W}W</span>
@@ -268,52 +317,20 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
       {stats.length === 0 && (
         <div className="card text-center py-8 text-gray-400">
           <Trophy size={32} className="mx-auto mb-2" />
-          <p>No games saved yet</p>
+          <p>{year || gameType ? 'No games match these filters' : 'No games saved yet'}</p>
         </div>
       )}
 
       {stats.length > 0 && (
         <div className="card mb-4">
-          {/* Tab header */}
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex gap-1">
-              <button
-                onClick={() => setActiveTab('batting')}
-                className={`px-3 py-1 rounded text-sm font-semibold transition-colors ${activeTab === 'batting' ? 'bg-blue-600 text-white' : 'text-gray-500 hover:text-gray-700'}`}
-              >
-                ⚾ Batting
+          <div className="season-tabs" role="group" aria-label="Statistics">
+            {['batting','team','players','cards','trends'].map(key => (
+              <button key={key} aria-pressed={activeTab === key} onClick={() => setActiveTab(key)}>
+                {key[0].toUpperCase() + key.slice(1)}
               </button>
-              <button
-                onClick={() => setActiveTab('team')}
-                className={`px-3 py-1 rounded text-sm font-semibold transition-colors ${activeTab === 'team' ? 'bg-blue-600 text-white' : 'text-gray-500 hover:text-gray-700'}`}
-              >
-                🎯 Team
-              </button>
-              <button
-                onClick={() => setActiveTab('players')}
-                className={`px-3 py-1 rounded text-sm font-semibold transition-colors ${activeTab === 'players' ? 'bg-blue-600 text-white' : 'text-gray-500 hover:text-gray-700'}`}
-              >
-                💡 Players
-              </button>
-              <button
-                onClick={() => setActiveTab('cards')}
-                className={`px-3 py-1 rounded text-sm font-semibold transition-colors ${activeTab === 'cards' ? 'bg-blue-600 text-white' : 'text-gray-500 hover:text-gray-700'}`}
-              >
-                🃏 Cards
-              </button>
-              <button
-                onClick={() => setActiveTab('trends')}
-                className={`px-3 py-1 rounded text-sm font-semibold transition-colors ${activeTab === 'trends' ? 'bg-blue-600 text-white' : 'text-gray-500 hover:text-gray-700'}`}
-              >
-                📈 Trends
-              </button>
-            </div>
-            <button onClick={() => setShowGuide(true)} className="btn btn-ghost btn-sm text-xs gap-1 text-blue-500 py-0.5">
-              <BookOpen size={12} /> Guide
-            </button>
+            ))}
           </div>
-
-          {/* Batting tab */}
+          {activeTab === 'batting' && note && <p className="text-xs my-2">Runs · {note}. * Includes estimates.</p>}
           {activeTab === 'batting' && (
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
@@ -345,7 +362,7 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
                           {p.name}
                         </span>
                       </td>
-                      {[p.G, p.R || 0, p.AB, p.H, p['2B'], p['3B'], p.HR, p.RBI, p.BB, p.K].map((v, i) => (
+                      {[p.G, (p.R || 0) + (p.estimatedRuns ? '*' : ''), p.AB, p.H, p['2B'], p['3B'], p.HR, p.RBI, p.BB, p.K].map((v, i) => (
                         <td key={i} className="py-1.5 px-0.5 text-center">{v}</td>
                       ))}
                       <td className="py-1.5 px-0.5 text-center text-indigo-600 font-medium">{p.AVG}</td>
@@ -361,7 +378,7 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
 
               {/* BBH vs SBH comparison */}
               {(() => {
-                const groups = computeGroupStats()
+                const groups = computeGroupStats(games, roster)
                 if (groups.every(g => g.players === 0)) return null
                 return (
                   <div className="mt-3 pt-3 border-t border-gray-100">
@@ -472,7 +489,7 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
 
           {/* Team tab */}
           {activeTab === 'team' && (() => {
-            const runs = computeRunsPerGame()
+            const runs = computeRunsPerGame(games)
             const sortedGames = games.slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''))
             const battingByGame = sortedGames
               .filter(g => g.atBats?.length > 0)
@@ -499,7 +516,7 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
                       {runs.map(g => {
                         const ourH    = Math.max(Math.round((g.ourRuns   / maxRuns) * BAR_H), 4)
                         const theirH  = Math.max(Math.round((g.theirRuns / maxRuns) * BAR_H), 4)
-                        const barColor = g.result === 'W' ? '#22c55e' : g.result === 'L' ? '#f87171' : '#9ca3af'
+                        const barColor = g.result === 'W' ? '#006754' : g.result === 'L' ? '#b52c3c' : '#9ca3af'
                         const active = tappedBar === g.gameId
                         return (
                           <div
@@ -512,7 +529,7 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
                               <div className="flex-1 rounded-t-sm transition-all" style={{ height: ourH, backgroundColor: barColor, opacity: active ? 1 : 0.8 }} />
                               <div className="flex-1 rounded-t-sm bg-gray-200 transition-all" style={{ height: theirH, opacity: active ? 1 : 0.6 }} />
                             </div>
-                            <span className="text-[10px] text-gray-400 leading-tight mt-1 text-center w-full truncate">{g.date.slice(5)}</span>
+                            <span className="text-[10px] text-gray-400 leading-tight mt-1 text-center w-full truncate">{(g.date?.slice(5) || 'Undated')}</span>
                             <span className="text-[9px] text-gray-300 leading-none text-center w-full truncate">{g.opponent}</span>
                             {active && (
                               <span className={`text-[9px] font-bold mt-0.5 ${g.result === 'W' ? 'text-green-600' : g.result === 'L' ? 'text-red-500' : 'text-gray-500'}`}>
@@ -551,12 +568,12 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
                           >
                             <span className="text-[10px] font-bold text-gray-600 leading-none mb-1">{g.total}</span>
                             <div className="flex flex-col-reverse rounded-t-sm overflow-hidden w-full transition-all" style={{ height: Math.max(totalH, 4), opacity: active ? 1 : 0.8 }}>
-                              {sngH > 0 && <div style={{ height: sngH, backgroundColor: '#bae6fd' }} />}
-                              {dblH > 0 && <div style={{ height: dblH, backgroundColor: '#3b82f6' }} />}
-                              {triH > 0 && <div style={{ height: triH, backgroundColor: '#7c3aed' }} />}
-                              {hrsH > 0 && <div style={{ height: hrsH, backgroundColor: '#f59e0b' }} />}
+                              {sngH > 0 && <div style={{ height: sngH, backgroundColor: '#91d2bf' }} />}
+                              {dblH > 0 && <div style={{ height: dblH, backgroundColor: '#006754' }} />}
+                              {triH > 0 && <div style={{ height: triH, backgroundColor: '#10243e' }} />}
+                              {hrsH > 0 && <div style={{ height: hrsH, backgroundColor: '#f5e548' }} />}
                             </div>
-                            <span className="text-[10px] text-gray-400 leading-tight mt-1 text-center w-full truncate">{g.date.slice(5)}</span>
+                            <span className="text-[10px] text-gray-400 leading-tight mt-1 text-center w-full truncate">{(g.date?.slice(5) || 'Undated')}</span>
                             <span className={`text-[9px] font-bold leading-none ${g.result === 'W' ? 'text-green-500' : g.result === 'L' ? 'text-red-400' : 'text-gray-400'}`}>{g.result}</span>
                             {active && (
                               <span className="text-[9px] text-gray-500 mt-0.5">{g.singles}×1B {g.doubles}×2B {g.triples}×3B {g.hrs}×HR</span>
@@ -566,10 +583,10 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
                       })}
                     </div>
                     <div className="flex gap-4 mt-1.5 text-[10px] text-gray-400">
-                      <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#bae6fd' }} />1B</span>
-                      <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#3b82f6' }} />2B</span>
-                      <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#7c3aed' }} />3B</span>
-                      <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#f59e0b' }} />HR</span>
+                      <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#91d2bf' }} />1B</span>
+                      <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#006754' }} />2B</span>
+                      <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#10243e' }} />3B</span>
+                      <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#f5e548' }} />HR</span>
                     </div>
                   </div>
                 )}
@@ -580,7 +597,7 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
 
                 {/* Situational hitting: RISP / LOB / GIDP */}
                 {(() => {
-                  const { team, players } = computeSituationalStats()
+                  const { team, players } = computeSituationalStats(games)
                   const delta = team.rispAB > 0 ? (parseFloat(team.rispAvg) - parseFloat(team.overallAvg)) : 0
                   const fmtDelta = v => (v >= 0 ? '+' : '') + v.toFixed(3).replace(/^0/, '').replace(/^-0/, '-')
 
@@ -632,7 +649,7 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
                         <p className="text-gray-400 text-sm text-center py-3">No runners in scoring position yet this season</p>
                       )}
 
-                      <p className="text-[10px] text-gray-400 mt-2">LOB may be slightly overcounted on innings ending in a caught-stealing/pickoff rather than a batted out.</p>
+                      <p className="text-[10px] text-gray-400 mt-2">LOB may be overstated when a runner makes the final out of an inning.</p>
                     </div>
                   )
                 })()}
@@ -689,7 +706,7 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
                       />
                     </div>
                     <div className="flex flex-wrap justify-center gap-3 mt-2 text-[10px] text-gray-400">
-                      {[['#22c55e','1B'],['#16a34a','2B'],['#15803d','3B'],['#052e16','HR'],['#ef4444','Flyout'],['#dc2626','Ground'],['#f59e0b','E/FC']].map(([c,l]) => (
+                      {[['#006754','1B'],['#16a34a','2B'],['#15803d','3B'],['#052e16','HR'],['#ef4444','Flyout'],['#dc2626','Ground'],['#f5e548','E/FC']].map(([c,l]) => (
                         <span key={l} className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: c }} />{l}</span>
                       ))}
                     </div>
@@ -707,7 +724,7 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                       {perGameSpray.map(g => (
                         <div key={g.gameId} className="border border-gray-100 rounded-lg p-1.5">
-                          <SprayDiamond dots={g.dots} highlightBatter={sprayFilter} label={`${g.date.slice(5)} vs ${g.opponent}`} />
+                          <SprayDiamond dots={g.dots} highlightBatter={sprayFilter} label={`${(g.date?.slice(5) || 'Undated')} vs ${g.opponent}`} />
                           <p className={`text-[10px] text-center font-bold mt-0.5 ${g.result === 'W' ? 'text-green-500' : g.result === 'L' ? 'text-red-400' : 'text-gray-400'}`}>
                             {g.result} · {sprayFilter ? `${g.dots.filter(d => d.batter === sprayFilter).length}/${g.dots.length}` : `${g.dots.length} hit${g.dots.length !== 1 ? 's' : ''}`}
                           </p>
@@ -732,7 +749,7 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
 
             // Build per-player insights from game log
             const insights = rawStats.filter(p => p.G >= 1).map(p => {
-              const log = computePlayerGameLog(p.name)
+              const log = computePlayerGameLog(p.name, games)
               const seasonAvg = p.AB > 0 ? p.H / p.AB : 0
 
               // Streak: last 3 games vs season
@@ -765,7 +782,7 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
               const improving = log.length >= 4 ? secondAvg - firstAvg : null
 
               // Outs breakdown
-              const allAbs = games.flatMap(g => (g.atBats || []).filter(ab => ab.batter === p.name))
+              const allAbs = games.flatMap(g => (g.atBats || []).filter(ab => !ab.isOpponent && ab.batter === p.name))
               const outs = {}
               let totalOuts = 0
               for (const t of OUT_TYPES) {
@@ -801,14 +818,23 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
               const trending = data[data.length - 1] >= data[Math.max(0, data.length - 3)]
               return (
                 <svg width={width} height={height} className="inline-block align-middle">
-                  <polyline points={pts} fill="none" stroke={trending ? '#22c55e' : '#ef4444'} strokeWidth={1.5} strokeLinejoin="round" />
-                  <circle cx={width} cy={lastY} r={2.5} fill={trending ? '#22c55e' : '#ef4444'} />
+                  <polyline points={pts} fill="none" stroke={trending ? '#006754' : '#ef4444'} strokeWidth={1.5} strokeLinejoin="round" />
+                  <circle cx={width} cy={lastY} r={2.5} fill={trending ? '#006754' : '#ef4444'} />
                 </svg>
               )
             }
 
             return (
               <div className="space-y-6">
+                <section aria-label="Player profiles">
+                  <h2 className="font-bold mb-2">Player profiles</h2>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[...stats].sort((a, b) => a.name.localeCompare(b.name)).map(player => (
+                      <button key={player.name} className="btn btn-outline btn-md wrap-anywhere text-left"
+                        onClick={() => setSelectedPlayer(player.name)}>{player.name}</button>
+                    ))}
+                  </div>
+                </section>
                 {/* Hot & Cold streaks */}
                 {(hotPlayers.length > 0 || coldPlayers.length > 0) && (
                   <div>
@@ -978,9 +1004,9 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
 
           {/* Cards tab */}
           {activeTab === 'cards' && (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="player-grid">
               {[...stats].sort((a, b) => a.name.localeCompare(b.name)).map(p => {
-                const card = computePlayerCard(p.name)
+                const card = computePlayerCard(p.name, games, roster)
                 return (
                   <button
                     key={p.name}
@@ -988,15 +1014,7 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
                     aria-label={`View ${p.name}'s card`}
                     className="text-left"
                   >
-                    <div style={{ width: 140, height: 200, overflow: 'hidden' }}>
-                      <div style={{
-                        width: 280, height: 400, transform: 'scale(0.5)', transformOrigin: 'top left',
-                        border: '5px solid #1c2b4a', borderRadius: 10, background: '#f3ead9',
-                        fontFamily: 'Georgia, serif', overflow: 'hidden', position: 'relative',
-                      }}>
-                        <CardFront card={card} />
-                      </div>
-                    </div>
+                    <div className="preview-face"><CardFront card={card} /></div>
                   </button>
                 )
               })}
@@ -1026,8 +1044,12 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
                       </div>
                       <p className="text-xs text-gray-500">{g.date} · {g.gameType} · {g.homeScore ?? '?'}–{g.awayScore ?? '?'}</p>
                     </div>
-                    <button onClick={() => onViewGame(g)} className="btn btn-ghost btn-sm text-xs">View</button>
-                    <button onClick={() => handleDelete(g.id)} className="btn btn-ghost btn-sm p-1 text-red-400"><Trash2 size={14} /></button>
+                    {onViewGame && <button onClick={() => onViewGame(g)} className="btn btn-ghost btn-sm text-xs">View</button>}
+                    {!readOnly && (
+                      <button onClick={() => handleDelete(g.id)} aria-label="Delete game" className="btn btn-ghost btn-sm p-1 text-red-400">
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                   </li>
                 )
               })}
@@ -1036,9 +1058,16 @@ export default function SeasonStatsPage({ onHome, onViewGame }) {
         }
       </div>
 
-      {selectedPlayer && <PlayerDetailModal name={selectedPlayer} onClose={() => setSelectedPlayer(null)} />}
-      {viewCardPlayer && <PlayerCardModal name={viewCardPlayer} onClose={() => setViewCardPlayer(null)} />}
+      {selectedPlayer && stats.some(player => player.name === selectedPlayer) && (
+        <PlayerDetailModal games={games} stats={stats.find(player => player.name === selectedPlayer)}
+          roster={roster} scope={[year || 'All years', gameType].filter(Boolean).join(' · ')}
+          onClose={() => setSelectedPlayer(null)} onCard={() => {
+            setViewCardPlayer(selectedPlayer)
+            setSelectedPlayer(null)
+          }} />
+      )}
       {showGuide && <StatGuideSheet onClose={() => setShowGuide(false)} />}
+      {viewCardPlayer && <PlayerCardModal games={games} roster={roster} name={viewCardPlayer} onClose={() => setViewCardPlayer(null)} />}
     </div>
   )
 }

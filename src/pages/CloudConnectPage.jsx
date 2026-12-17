@@ -1,3 +1,5 @@
+import './setup.css'
+import { Cloud, UserPlus, Users, Smartphone } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { getTeamConfig, setTeamConfig, setPin as setLocalPin } from '../storage'
 import { createTeam, pushAllLocalData, loadTeamByShortId, lookupTeamByShortId } from '../sync'
@@ -44,8 +46,14 @@ export default function CloudConnectPage({ onComplete, joinShortId = null }) {
   }
 
   useEffect(() => {
-    if (joinShortId) runLookup(joinShortId)
-  }, [joinShortId])
+    if (!joinShortId || linkDismissed) return
+    let cancelled = false
+    lookupTeamByShortId(joinShortId.trim()).then(
+      team => { if (!cancelled) setFoundTeam(team) },
+      err => { if (!cancelled) setJoinError(err.message) }
+    )
+    return () => { cancelled = true }
+  }, [joinShortId, linkDismissed])
 
   function handleSkip() {
     setTeamConfig({ ...(config || {}), teamId: 'local' })
@@ -110,13 +118,17 @@ export default function CloudConnectPage({ onComplete, joinShortId = null }) {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-gray-50">
-      <div className="card w-full max-w-sm">
-        <div className="text-center mb-6">
-          <div className="text-4xl mb-2">☁️</div>
-          <h2 className="text-xl font-bold">
-            {fromLink ? 'Join your team' : 'Set up cloud sync'}
-          </h2>
+    <div className="team-entry">
+      <div className="entry-panel">
+        <div className="entry-heading">
+          <Cloud size={42} aria-hidden />
+          <div>
+            <span>{fromLink ? 'Team invitation' : 'Team setup · 2 of 2'}</span>
+            <h1>{fromLink ? 'Join your team' : 'Set up cloud sync'}</h1>
+          </div>
+        </div>
+        <div className="entry-body">
+        <div className="mb-4">
           <p className="text-sm text-gray-500 mt-1">
             {fromLink
               ? 'Enter the PIN your team manager gave you.'
@@ -130,6 +142,7 @@ export default function CloudConnectPage({ onComplete, joinShortId = null }) {
               onClick={() => { setMode('join'); setJoinError('') }}
               className="w-full text-left border border-gray-200 rounded-xl p-4 mb-3 hover:bg-gray-50 active:bg-gray-100 transition-colors"
             >
+              <Users className="entry-choice-icon" aria-hidden />
               <p className="font-bold">Join an existing team</p>
               <p className="text-xs text-gray-500 mt-0.5">Have an invite link or Team ID?</p>
             </button>
@@ -138,15 +151,16 @@ export default function CloudConnectPage({ onComplete, joinShortId = null }) {
               onClick={() => { setMode('create'); setCreateError('') }}
               className="w-full text-left border border-gray-200 rounded-xl p-4 mb-4 hover:bg-gray-50 active:bg-gray-100 transition-colors"
             >
+              <UserPlus className="entry-choice-icon" aria-hidden />
               <p className="font-bold">Create a new team</p>
               <p className="text-xs text-gray-500 mt-0.5">Only if you're setting up a brand-new team.</p>
             </button>
 
             <button
               onClick={handleSkip}
-              className="text-xs text-gray-400 hover:text-gray-600 w-full text-center py-2 transition-colors"
+              className="btn btn-ghost w-full"
             >
-              Continue without cloud sync
+              <Smartphone size={18} aria-hidden /> Continue without cloud sync
             </button>
           </>
         )}
@@ -193,7 +207,7 @@ export default function CloudConnectPage({ onComplete, joinShortId = null }) {
               </>
             )}
 
-            {joinError && <p className="text-red-600 text-sm">{joinError}</p>}
+            {joinError && <p role="alert" className="text-red-600 text-sm">{joinError}</p>}
 
             {/* A failed lookup on the invite-link path must never be a dead
                 end: the Team ID is readOnly and there's no chooser to bail to
@@ -226,7 +240,7 @@ export default function CloudConnectPage({ onComplete, joinShortId = null }) {
                 disabled={loadingJoin}
                 className="btn btn-primary btn-md w-full"
               >
-                {loadingJoin ? 'Joining…' : 'Join team →'}
+                {loadingJoin ? 'Joining…' : 'Join team'}
               </button>
             )}
 
@@ -261,13 +275,13 @@ export default function CloudConnectPage({ onComplete, joinShortId = null }) {
                 autoFocus
               />
             </div>
-            {createError && <p className="text-red-600 text-sm">{createError}</p>}
+            {createError && <p role="alert" className="text-red-600 text-sm">{createError}</p>}
             <button
               type="submit"
               disabled={loadingCreate}
               className="btn btn-primary btn-md w-full"
             >
-              {loadingCreate ? 'Creating…' : 'Set up cloud sync →'}
+              {loadingCreate ? 'Creating…' : 'Set up cloud sync'}
             </button>
             <button
               type="button"
@@ -278,6 +292,7 @@ export default function CloudConnectPage({ onComplete, joinShortId = null }) {
             </button>
           </form>
         )}
+        </div>
       </div>
     </div>
   )

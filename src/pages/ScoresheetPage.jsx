@@ -1,3 +1,6 @@
+import { runNote } from '../runs'
+import { computeGameStats } from '../storage'
+import FieldSurface from '../components/FieldSurface'
 import { Printer, Home, Share2 } from 'lucide-react'
 import { useState } from 'react'
 
@@ -9,39 +12,13 @@ const SPRAY_COLORS = {
   'F':  '#ef4444', 'G':  '#dc2626', 'SAC': '#f97316',
   'E':  '#f59e0b', 'FC': '#d97706',
 }
-const FW = 280, FH = 260
-const FH_PT = [140, 250]
-const F1B = [210, 180], F2B = [140, 151], F3B = [70, 180]
-const FLF = [9, 119], FRF = [271, 119]
 
 function SprayChart({ atBats, highlightBatter }) {
   const dots = atBats.filter(ab => ab.hitLocation)
   return (
-    <svg viewBox={`0 0 ${FW} ${FH}`} className="w-full">
-      {/* Outfield grass */}
-      <path d={`M ${FH_PT[0]},${FH_PT[1]} L ${FLF[0]},${FLF[1]} A 185,185 0 0,1 ${FRF[0]},${FRF[1]} Z`} fill="#86efac" opacity="0.35" />
-      {/* Infield dirt */}
-      <circle cx={140} cy={200} r={73} fill="#d4a264" opacity="0.3" />
-      {/* Foul lines */}
-      <line x1={FH_PT[0]} y1={FH_PT[1]} x2={FLF[0]} y2={FLF[1]} stroke="#94a3b8" strokeWidth={1.5} strokeDasharray="5 3" />
-      <line x1={FH_PT[0]} y1={FH_PT[1]} x2={FRF[0]} y2={FRF[1]} stroke="#94a3b8" strokeWidth={1.5} strokeDasharray="5 3" />
-      {/* Outfield arc */}
-      <path d={`M ${FLF[0]},${FLF[1]} A 185,185 0 0,1 ${FRF[0]},${FRF[1]}`} fill="none" stroke="#94a3b8" strokeWidth={1.5} />
-      {/* Base paths */}
-      <line x1={FH_PT[0]} y1={FH_PT[1]} x2={F1B[0]} y2={F1B[1]} stroke="#475569" strokeWidth={1.5} />
-      <line x1={F1B[0]} y1={F1B[1]} x2={F2B[0]} y2={F2B[1]} stroke="#475569" strokeWidth={1.5} />
-      <line x1={F2B[0]} y1={F2B[1]} x2={F3B[0]} y2={F3B[1]} stroke="#475569" strokeWidth={1.5} />
-      <line x1={F3B[0]} y1={F3B[1]} x2={FH_PT[0]} y2={FH_PT[1]} stroke="#475569" strokeWidth={1.5} />
-      {/* Pitcher's mound */}
-      <circle cx={140} cy={200} r={9} fill="#c9a87c" stroke="#a07840" strokeWidth={1} />
-      {/* Bases */}
-      {[F1B, F2B, F3B].map(([bx, by], i) => (
-        <rect key={i} x={bx-6} y={by-6} width={12} height={12} transform={`rotate(45,${bx},${by})`} fill="white" stroke="#475569" strokeWidth={1.5} />
-      ))}
-      {/* Home plate */}
-      <polygon points={`${FH_PT[0]},${FH_PT[1]-9} ${FH_PT[0]-8},${FH_PT[1]-3} ${FH_PT[0]-6},${FH_PT[1]+7} ${FH_PT[0]+6},${FH_PT[1]+7} ${FH_PT[0]+8},${FH_PT[1]-3}`} fill="#64748b" />
-      {/* Hit dots */}
-      {dots.map(ab => {
+    <svg viewBox="0 0 280 260" className="w-full">
+        <FieldSurface />
+        {dots.map(ab => {
         const dimmed = highlightBatter && ab.batter !== highlightBatter
         return (
           <g key={ab.id} opacity={dimmed ? 0.2 : 0.85}>
@@ -55,7 +32,7 @@ function SprayChart({ atBats, highlightBatter }) {
 
 // Outcome codes → how many bases the batter reached (for diamond fill)
 const BASES_REACHED = { '1B': 1, '2B': 2, '3B': 3, 'HR': 4, 'BB': 1, 'HBP': 1, 'E': 1, 'FC': 1 }
-const OUT_CODES = new Set(['K','F','G','SAC'])
+
 
 // Colours for outcome labels on the scoresheet
 const CODE_COLOR = {
@@ -68,7 +45,6 @@ const CODE_COLOR = {
 // Small SVG diamond showing which bases were reached
 function DiamondCell({ outcome, rbi }) {
   const bases = BASES_REACHED[outcome] || 0
-  const isOut = OUT_CODES.has(outcome)
   const s = 36
   const cx = s / 2, cy = s / 2, r = s * 0.38
   const pts = {
@@ -127,76 +103,72 @@ function EmptyCell() {
   )
 }
 
-function formatShareText(game) {
-  const { home, away, homeScore, awayScore, date, gameType, battingOrder = [], atBats = [] } = game
+function formatShareText(game, batters) {
+  const { home, away, homeScore, awayScore, date, gameType } = game
   const lines = [
     `${away} @ ${home}`,
-    `${date} · ${gameType}`,
+    [date, gameType].filter(Boolean).join(' · '),
     `Final: ${awayScore ?? 0}–${homeScore ?? 0}`,
     '',
     'Batting:',
   ]
-  for (const batter of battingOrder) {
-    const abs = atBats.filter(ab => ab.batter === batter)
-    const AB  = abs.filter(ab => !['BB','HBP','SAC'].includes(ab.outcome)).length
-    const H   = abs.filter(ab => ['1B','2B','3B','HR'].includes(ab.outcome)).length
-    const HR  = abs.filter(ab => ab.outcome === 'HR').length
-    const RBI = abs.reduce((s, ab) => s + (ab.rbi || 0), 0)
-    const AVG = AB > 0 ? (H / AB).toFixed(3).replace(/^0/, '') : '.000'
+  for (const { name, AB, H, HR, RBI, AVG, R, estimatedRuns } of batters) {
     const extras = []
-    if (HR > 0)  extras.push(`${HR} HR`)
+    if (R > 0) extras.push(R + (estimatedRuns ? ' R*' : ' R'))
+    if (HR > 0) extras.push(`${HR} HR`)
     if (RBI > 0) extras.push(`${RBI} RBI`)
-    lines.push(`  ${batter}: ${H}/${AB}${extras.length ? ` (${extras.join(', ')})` : ''} · ${AVG}`)
+    lines.push(`  ${name}: ${H}/${AB}${extras.length ? ` (${extras.join(', ')})` : ''} · ${AVG === '-' ? '.000' : AVG}`)
   }
+  const note = runNote([game])
+  if (note) lines.push('Runs · ' + note + '. * Includes estimates.')
   return lines.join('\n')
 }
 
 export default function ScoresheetPage({ game, onHome, onSummary }) {
-  const { atBats = [], battingOrder = [], innings, home, away, homeScore, awayScore, inningScores = [], date, gameType, tournamentName } = game
-
-  const [copied, setCopied] = useState(false)
+  const [activeBatter, setActiveBatter] = useState(null)
+  const { innings, home, away, homeScore, awayScore, inningScores = [], date, gameType, tournamentName } = game
+  const note = runNote([game])
+  const { playerStats, totalAB, totalHits, totalBB, teamAVG, fieldingStats, hasFieldingData } = computeGameStats(game)
+  const atBats = (game.atBats ?? []).filter(ab => !ab.isOpponent)
+  const battingOrder = [...new Set([...(game.battingOrder ?? []), ...playerStats.map(player => player.name)])]
+  const batting = new Map(playerStats.map(player => [player.name, player]))
+  const [shareFeedback, setShareFeedback] = useState('')
+  const [manualShare, setManualShare] = useState(false)
+  const shareText = formatShareText(game, battingOrder.map(name => batting.get(name)))
 
   async function handleShare() {
-    const title = `${away} @ ${home} — ${date}`
-    const text  = formatShareText(game)
+    setShareFeedback('')
+    setManualShare(false)
     if (navigator.share) {
-      try { await navigator.share({ title, text }) } catch { /* user cancelled */ }
-    } else if (navigator.clipboard) {
-      await navigator.clipboard.writeText(text).catch(() => {})
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      try {
+        await navigator.share({ title: `${away} @ ${home}`, text: shareText })
+        return
+      } catch (error) {
+        if (error?.name === 'AbortError') return
+      }
+    }
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
+      await navigator.clipboard.writeText(shareText)
+      setShareFeedback('Copied!')
+    } catch {
+      setManualShare(true)
     }
   }
 
-  // Build grid: batters × innings
-  // Each cell: the at-bat record for that batter in that inning (or null)
-  const inningNums = Array.from({ length: innings }, (_, i) => i + 1)
-
-  function getAtBat(batter, inning) {
-    // Find the at-bat(s) for this batter in this inning
-    return atBats.filter(ab => ab.batter === batter && ab.inning === inning)
-  }
-
-  // Per-batter totals
-  function totals(batter) {
-    const abs = atBats.filter(ab => ab.batter === batter)
-    const AB  = abs.filter(ab => !['BB','HBP','SAC'].includes(ab.outcome)).length
-    const H   = abs.filter(ab => ['1B','2B','3B','HR'].includes(ab.outcome)).length
-    const BB  = abs.filter(ab => ab.outcome === 'BB').length
-    const K   = abs.filter(ab => ab.outcome === 'K').length
-    const RBI = abs.reduce((s, ab) => s + (ab.rbi || 0), 0)
-    // Runs: count how many times this batter appeared in base advancement (approximate)
-    const R = abs.filter(ab => (ab.rbi || 0) > 0 || ab.outcome === 'HR').length
-    const AVG = AB > 0 ? (H / AB).toFixed(3).replace(/^0/, '') : '-'
-    return { AB, H, R, RBI, BB, K, AVG }
-  }
-
-  // Score by inning
-  const topScores = inningScores.map(s => s.away ?? 0)
-  const botScores = inningScores.map(s => s.home ?? 0)
+  const lastRecordedInning = Math.max(1, ...(game.atBats ?? []).map(ab => ab.inning || 0),
+    ...(game.playLog ?? []).map(play => play.inning || 0),
+    inningScores.reduce((latest, runs, i) => runs?.home || runs?.away ? i + 1 : latest, 0))
+  const inningCount = Math.max(lastRecordedInning, game.lastInning ?? (game.timed || innings === 99 ? 0 : innings ?? 0))
+  const inningNums = Array.from({ length: inningCount }, (_, i) => i + 1)
+  const topScores = inningNums.map(i => inningScores[i - 1]?.away ?? 0)
+  const botScores = inningNums.map(i => inningScores[i - 1]?.home ?? 0)
+  const totalRBI = playerStats.reduce((total, player) => total + player.RBI, 0)
+  const totalK = playerStats.reduce((total, player) => total + player.K, 0)
+  const ourRuns = (game.weAreHome ?? game.setup?.weAreHome) !== false ? homeScore : awayScore
 
   return (
-    <div className="p-2 pb-24 max-w-full overflow-x-auto">
+    <div className="scoresheet p-2 pb-24 max-w-full overflow-x-auto">
       {/* Header */}
       <div className="flex items-center gap-2 mb-3 no-print">
         <button onClick={onHome} className="btn btn-ghost btn-sm"><Home size={14} /> Home</button>
@@ -205,18 +177,27 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
           <button onClick={onSummary} className="btn btn-ghost btn-sm gap-1">📋 Summary</button>
         )}
         <button onClick={handleShare} className="btn btn-ghost btn-sm gap-1 relative">
-          <Share2 size={14} /> {copied ? <span className="text-green-600 font-semibold">Copied!</span> : 'Share'}
+          <Share2 size={14} /> Share
         </button>
         <button onClick={() => window.print()} className="btn btn-primary btn-sm gap-1">
           <Printer size={14} /> Print
         </button>
       </div>
 
+      {shareFeedback && <p className="no-print text-sm mb-2" role="status">{shareFeedback}</p>}
+      {manualShare && (
+        <label className="no-print block mb-3 text-sm">
+          Copy game report
+          <textarea className="input w-full" rows={6} readOnly value={shareText}
+            onFocus={event => event.currentTarget.select()} />
+        </label>
+      )}
+
       {/* Game info */}
       <div className="mb-3 text-sm">
         <p className="font-bold text-base">{away} @ {home}</p>
         <p className="text-gray-500">
-          {date} · {gameType}{tournamentName ? ` · ${tournamentName}` : ''} · Final: {homeScore ?? 0}–{awayScore ?? 0}
+          {date} · {gameType}{tournamentName ? ` · ${tournamentName}` : ''} · Final: {awayScore ?? 0}–{homeScore ?? 0}
         </p>
       </div>
 
@@ -245,6 +226,7 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
         </table>
       </div>
 
+      {note && <p className="text-xs mb-2">Runs · {note}. * Includes estimates.</p>}
       {/* Main scoresheet grid */}
       <div className="card p-2 overflow-x-auto mb-4">
         <table className="text-xs border-collapse" style={{ minWidth: '100%' }}>
@@ -263,7 +245,7 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
           </thead>
           <tbody>
             {battingOrder.map((batter, bi) => {
-              const t = totals(batter)
+              const t = batting.get(batter)
               const playerType = game.roster?.find(p => p.name === batter)?.type
               return (
                 <tr key={batter} className="border-b border-gray-100 hover:bg-gray-50">
@@ -273,7 +255,7 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
                     {playerType && <span className={`ml-1 ${playerType === 'BBH' ? 'badge-bbh' : 'badge-sbh'}`}>{playerType}</span>}
                   </td>
                   {inningNums.map(inning => {
-                    const abs = getAtBat(batter, inning)
+                    const abs = atBats.filter(ab => ab.batter === batter && ab.inning === inning)
                     return (
                       <td key={inning} className="px-0.5 py-1 text-center align-middle">
                         {abs.length > 0
@@ -285,7 +267,7 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
                   })}
                   <td className="px-1 py-1 text-center border-l border-gray-300 font-medium">{t.AB}</td>
                   <td className="px-1 py-1 text-center font-medium">{t.H}</td>
-                  <td className="px-1 py-1 text-center">{t.R}</td>
+                  <td className="px-1 py-1 text-center">{t.R}{t.estimatedRuns ? '*' : ''}</td>
                   <td className="px-1 py-1 text-center">{t.RBI}</td>
                   <td className="px-1 py-1 text-center">{t.BB}</td>
                   <td className="px-1 py-1 text-center">{t.K}</td>
@@ -294,38 +276,20 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
               )
             })}
           </tbody>
-          {/* Team totals row */}
-          {(() => {
-            const allAbs = atBats.filter(ab => !['BB','HBP','SAC'].includes(ab.outcome))
-            const totalAB  = allAbs.length
-            const totalH   = atBats.filter(ab => ['1B','2B','3B','HR'].includes(ab.outcome)).length
-            const totalRBI = atBats.reduce((s, ab) => s + (ab.rbi || 0), 0)
-            const totalBB  = atBats.filter(ab => ab.outcome === 'BB').length
-            const totalK   = atBats.filter(ab => ab.outcome === 'K').length
-            return (
-              <tfoot>
-                <tr className="border-t-2 border-gray-400 bg-gray-50 font-bold text-xs">
-                  <td className="px-2 py-1 sticky left-0 bg-gray-50">TOTALS</td>
-                  {inningNums.map(i => <td key={i} className="px-1 py-1 text-center text-gray-400">—</td>)}
-                  <td className="px-1 py-1 text-center border-l border-gray-300">{totalAB}</td>
-                  <td className="px-1 py-1 text-center">{totalH}</td>
-                  <td className="px-1 py-1 text-center">{homeScore ?? 0}</td>
-                  <td className="px-1 py-1 text-center">{totalRBI}</td>
-                  <td className="px-1 py-1 text-center">{totalBB}</td>
-                  <td className="px-1 py-1 text-center">{totalK}</td>
-                  <td className="px-1 py-1 text-center font-mono">
-                    {totalAB > 0 ? (totalH / totalAB).toFixed(3).replace(/^0/, '') : '-'}
-                  </td>
-                </tr>
-              </tfoot>
-            )
-          })()}
+          <tfoot>
+            <tr className="border-t-2 border-gray-400 bg-gray-50 font-bold text-xs">
+              <td className="px-2 py-1 sticky left-0 bg-gray-50">TOTALS</td>
+              {inningNums.map(i => <td key={i} className="px-1 py-1 text-center text-gray-400">—</td>)}
+              {[totalAB, totalHits, ourRuns ?? 0, totalRBI, totalBB, totalK, teamAVG].map((value, i) => (
+                <td key={i} className="px-1 py-1 text-center">{value}</td>
+              ))}
+            </tr>
+          </tfoot>
         </table>
       </div>
 
       {/* Spray chart */}
       {atBats.some(ab => ab.hitLocation) && (() => {
-        const [activeBatter, setActiveBatter] = useState(null)
         const battersWithLocs = [...new Set(atBats.filter(ab => ab.hitLocation).map(ab => ab.batter))]
         return (
           <div className="card p-3 mb-4 no-print">
@@ -361,15 +325,7 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
       })()}
 
       {/* Fielding card */}
-      {game.fieldingLineup && Object.keys(game.fieldingLineup).length > 0 && (() => {
-        const playLog = game.playLog || []
-        const hasStats = battingOrder.some(name => {
-          const po = playLog.filter(l => (l.type === 'putout' || l.type === 'runnerOut') && l.fielder === name).length
-          const a  = playLog.filter(l => (l.type === 'putout' || l.type === 'runnerOut') && l.assister === name).length
-          const e  = playLog.filter(l => l.type === 'error'  && l.fielder === name).length
-          return po + a + e > 0
-        })
-        return (
+      {(Object.keys(game.fieldingLineup ?? {}).length > 0 || hasFieldingData) && (
           <div className="card p-3 mb-3">
             <h2 className="font-bold text-sm mb-3">Fielding</h2>
             <div className="grid grid-cols-2 gap-4">
@@ -380,7 +336,7 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
                 <table className="text-xs w-full">
                   <tbody>
                     {POSITIONS.map(pos => {
-                      const player = game.fieldingLineup[pos]
+                      const player = game.fieldingLineup?.[pos]
                       if (!player) return null
                       return (
                         <tr key={pos} className="border-b border-gray-100">
@@ -396,7 +352,7 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
               {/* PO / A / E per player */}
               <div>
                 <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">PO · A · E</p>
-                {hasStats ? (
+                {hasFieldingData ? (
                   <table className="text-xs w-full">
                     <thead>
                       <tr className="text-gray-400">
@@ -407,24 +363,17 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
                       </tr>
                     </thead>
                     <tbody>
-                      {battingOrder.map(name => {
-                        const po = playLog.filter(l => (l.type === 'putout' || l.type === 'runnerOut') && l.fielder === name).length
-                        const a  = playLog.filter(l => (l.type === 'putout' || l.type === 'runnerOut') && l.assister === name).length
-                        const e  = playLog.filter(l => l.type === 'error'  && l.fielder === name).length
-                        if (po + a + e === 0) return null
-                        const pos = game.playerPositions?.[name] || ''
-                        return (
+                      {fieldingStats.filter(({ PO, A, E }) => PO + A + E > 0).map(({ name, PO, A, E, pos }) => (
                           <tr key={name} className="border-b border-gray-100">
                             <td className="py-0.5">
-                              {name.split(' ')[0]}
+                              {name}
                               {pos && <span className="ml-1 text-gray-400 text-xs">{pos}</span>}
                             </td>
-                            <td className="py-0.5 text-center font-medium">{po || '–'}</td>
-                            <td className="py-0.5 text-center">{a || '–'}</td>
-                            <td className="py-0.5 text-center text-red-600">{e || '–'}</td>
+                            <td className="py-0.5 text-center font-medium">{PO || '–'}</td>
+                            <td className="py-0.5 text-center">{A || '–'}</td>
+                            <td className="py-0.5 text-center text-red-600">{E || '–'}</td>
                           </tr>
-                        )
-                      })}
+                      ))}
                     </tbody>
                   </table>
                 ) : (
@@ -433,8 +382,7 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
               </div>
             </div>
           </div>
-        )
-      })()}
+      )}
 
       {/* Legend */}
       <div className="card p-3 mb-3 no-print">
