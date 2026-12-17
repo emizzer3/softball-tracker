@@ -46,6 +46,7 @@ export default function OnboardingPage({ onComplete }) {
           {webBeta && <>
           <p className="text-sm text-gray-600">This beta saves games on this device. To install it, use Add to Home Screen in Safari or Chrome. Export a backup from Team settings before switching devices or clearing browser data.</p>
           <a className="btn btn-ghost w-full" href="?practice">Try a practice inning</a>
+          <a className="btn btn-ghost w-full" href="?sample-stats">Explore sample stats</a>
           </>}
           <div>
             <label htmlFor="teamName" className="block text-sm text-gray-600 mb-1">Team name</label>

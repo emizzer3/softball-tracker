@@ -4,6 +4,16 @@ import { saveGame, computeSituationalStats } from '../storage'
 beforeEach(() => localStorage.clear())
 
 describe('computeSituationalStats — RISP', () => {
+  it('keeps batting totals for older games that omit base snapshots', () => {
+    const { team } = computeSituationalStats([{
+      atBats: [
+        { batter: 'Alice', inning: 1, half: 'top', outcome: '2B' },
+        { batter: 'Bob', inning: 1, half: 'top', outcome: 'G' },
+      ],
+    }])
+    expect(team).toMatchObject({ overallAvg: '.500', rispAB: 0, lobTotal: 0 })
+  })
+
   it('counts an at-bat as RISP when 2nd or 3rd was occupied before the play', () => {
     saveGame({
       id: 'g1', date: '2024-05-01', gameType: 'League',

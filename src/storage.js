@@ -374,7 +374,7 @@ export function computeSituationalStats(gamesInput) {
   let rispAB = 0, rispH = 0
   let lobTotal = 0, lobGames = 0
   let gidpCount = 0
-  const playerRisp = {}
+  const playerRisp = Object.create(null)
 
   function ensurePlayer(name) {
     if (!playerRisp[name]) playerRisp[name] = { AB: 0, H: 0 }
@@ -384,11 +384,9 @@ export function computeSituationalStats(gamesInput) {
   for (const game of games) {
     const atBats = game.atBats || []
     const lastOurAtBatByHalf = {}
-    let gameHasOurAtBat = false
 
     atBats.forEach((ab, i) => {
       if (ab.isOpponent) return
-      gameHasOurAtBat = true
 
       const prev = atBats[i - 1]
       const basesBefore = (prev && prev.inning === ab.inning && prev.half === ab.half)
@@ -402,7 +400,7 @@ export function computeSituationalStats(gamesInput) {
         totalAB++
         if (isHit) totalH++
 
-        if (basesBefore[1] || basesBefore[2]) {
+        if (basesBefore?.[1] || basesBefore?.[2]) {
           rispAB++
           const p = ensurePlayer(ab.batter)
           p.AB++
@@ -413,10 +411,12 @@ export function computeSituationalStats(gamesInput) {
       lastOurAtBatByHalf[`${ab.inning}-${ab.half}`] = ab
     })
 
-    if (gameHasOurAtBat) lobGames++
-    for (const key in lastOurAtBatByHalf) {
-      lobTotal += lastOurAtBatByHalf[key].bases.filter(Boolean).length
-    }
+    // Imported games can omit base snapshots. Keep their batting totals but
+    // only use recorded bases for situational stats.
+    const finalBaseStates = Object.values(lastOurAtBatByHalf)
+      .map(atBat => atBat.bases).filter(Array.isArray)
+    if (finalBaseStates.length > 0) lobGames++
+    for (const bases of finalBaseStates) lobTotal += bases.filter(Boolean).length
 
     for (const play of (game.playLog || [])) {
       if (play.type === 'putout' && (play.doublePlay || play.triplePlay) && play.batter) {

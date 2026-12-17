@@ -20,6 +20,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request
   if (request.method !== 'GET' || !request.url.startsWith(root)) return
+  if (request.mode === 'navigate' && new URL(request.url).pathname !== new URL(root).pathname) return
   event.respondWith((async () => {
     const cache = await caches.open(CACHE)
     const cached = await cache.match(request.mode === 'navigate' ? root : request.url)

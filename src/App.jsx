@@ -1,6 +1,6 @@
 import BetaUsage from './components/BetaUsage'
 import { betaCloudEnabled, flushBetaActivity, queueBetaActivity } from './betaActivity'
-import { newBetaPractice } from './webBeta'
+import { newBetaPractice, sampleSeason, webBetaEnabled } from './webBeta'
 import { atomicWrite } from './persistence'
 import { createActiveGame } from './scoring'
 import { getQueue, getConflicts } from './outbox'
@@ -41,6 +41,9 @@ function initAndMigrate() {
 }
 
 export default function App() {
+  if (webBetaEnabled && new URLSearchParams(location.search).has('sample-stats')) {
+    return <ViewerPage data={sampleSeason} sample />
+  }
   if (!teamAuthEnabled) return <ScoringApp />
   return (
     <TeamAccessPage renderScoring={(access, connect, disconnect) => (
@@ -394,6 +397,11 @@ function ScoringApp({ secureCloud }) {
               <button className="btn btn-outline btn-md mb-2" onClick={startCloudPractice}>Start a beta practice inning</button>
             </>
           )}
+        </div>
+      )}
+      {webBetaEnabled && [P.HOME, P.TRACKER].includes(page) && (
+        <div className="max-w-lg mx-auto px-4">
+          <a className="btn btn-ghost btn-md" href="?sample-stats">Explore sample stats</a>
         </div>
       )}
       {(page === P.HOME || page === P.GAMES) && <Clubhouse

@@ -5,7 +5,7 @@ import SeasonStatsPage from './SeasonStatsPage'
 import ScoresheetPage from './ScoresheetPage'
 import SummaryPage from './SummaryPage'
 
-export default function ViewerPage({ data, onRefresh }) {
+export default function ViewerPage({ data, onRefresh, sample = false }) {
   const { teamName, sft_schedule = [], sft_active_game: activeGame } = data
   const [gameId, setGameId] = useState(null)
   const [summary, setSummary] = useState(false)
@@ -21,8 +21,12 @@ export default function ViewerPage({ data, onRefresh }) {
       <div className="text-center py-6">
         <h1 className="text-2xl font-black tracking-tight text-gray-800">{teamName}</h1>
         <span className="inline-block mt-1 text-xs bg-blue-100 text-blue-700 font-semibold px-2 py-0.5 rounded-full">
-          Viewer mode
+          {sample ? 'Fictional sample games' : 'Viewer mode'}
         </span>
+        {sample && <div className="flex flex-wrap justify-center gap-2 mt-3">
+          <a href="./" className="btn btn-ghost btn-md">Back to beta</a>
+          <a href="?practice" className="btn btn-outline btn-md">Try a practice inning</a>
+        </div>}
       </div>
 
       <div className="space-y-3">
@@ -90,12 +94,12 @@ export default function ViewerPage({ data, onRefresh }) {
           : <ScoresheetPage game={game} onHome={closeGame} onSummary={() => setSummary(true)} />)}
 
         {/* Refresh */}
-        <button
+        {onRefresh && <button
           onClick={onRefresh}
           className="btn btn-ghost btn-md w-full gap-2 border border-gray-200"
         >
           <RefreshCw size={16} /> Refresh
-        </button>
+        </button>}
 
         <p className="text-center text-xs text-gray-600 pt-2">Read-only view</p>
       </div>
