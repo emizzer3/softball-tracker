@@ -1,3 +1,7 @@
+import BetaUsage from './components/BetaUsage'
+import { betaCloudEnabled, flushBetaActivity, queueBetaActivity } from './betaActivity'
+import { newBetaPractice } from './webBeta'
+import { atomicWrite } from './persistence'
 import { createActiveGame } from './scoring'
 import { getQueue, getConflicts } from './outbox'
 import { useState, useEffect } from 'react'
@@ -60,6 +64,11 @@ function ScoringApp({ secureCloud }) {
   const [saveError, setSaveError] = useState('')
   const teamId = secureCloud ? secureCloud.access?.teamId : getTeamConfig()?.teamId
   const requiresAuth = Boolean(secureCloud)
+  useEffect(() => {
+    if (betaCloudEnabled && isOnline && teamId) flushBetaActivity(teamId).catch(() => {})
+  }, [isOnline, teamId])
+
+  const [practiceShare, setPracticeShare] = useState('')
   const canManage = !secureCloud?.access || ['owner', 'manager'].includes(secureCloud.access.role)
   useEffect(() => {
     let disposed = false
@@ -284,6 +293,29 @@ function ScoringApp({ secureCloud }) {
     setPage(P.TRACKER)
   }
 
+  function startCloudPractice() {
+    const practice = newBetaPractice()
+    try { beginGame(practice, 'beta-practice') } catch {
+      setSaveError('Resume the game already in progress before starting practice.')
+      return
+    }
+    setCurrentSetup(practice.setup)
+    setSavedState(practice)
+    setPage(P.TRACKER)
+  }
+
+  async function sharePractice(game) {
+    try {
+      if (!queueBetaActivity(teamId, 'practice_saved', game)) return
+      setPracticeShare(navigator.onLine ? 'Sending practice result…' : 'Practice result queued for when you reconnect.')
+      if (!navigator.onLine) return
+      await flushBetaActivity(teamId)
+      setPracticeShare('Practice result shared.')
+    } catch {
+      setPracticeShare('Practice result will retry when you next reopen the beta online.')
+    }
+  }
+
   function handleGameEnd(completedGame) {
     // Determine W/L/D from our perspective
     const { homeScore, awayScore, weAreHome } = completedGame
@@ -292,7 +324,21 @@ function ScoringApp({ secureCloud }) {
     const result = ourScore > theirScore ? 'W' : ourScore < theirScore ? 'L' : 'D'
     const gameWithResult = { ...completedGame, result }
     try {
-      finishGame(gameWithResult)
+      if (betaCloudEnabled && teamId && gameWithResult.practice && gameWithResult.betaSubmission) {
+        if (getActiveGame()?.setup?.id !== gameWithResult.id) throw new Error('A different game is active.')
+        atomicWrite({ sft_active_game: null, sft_beta_last_practice: gameWithResult }, { sync: false })
+        setPracticeShare('')
+      } else {
+        finishGame(gameWithResult)
+        if (betaCloudEnabled && teamId && !gameWithResult.practice) {
+          try {
+            queueBetaActivity(teamId, 'game_saved')
+            flushBetaActivity(teamId).catch(() => {})
+          } catch {
+            // Optional usage reporting must never break scoring or team sync.
+          }
+        }
+      }
     } catch {
       setSaveError('Game could not be finalised. Keep this screen open and retry.')
       return
@@ -342,6 +388,12 @@ function ScoringApp({ secureCloud }) {
           <button className="btn btn-ghost btn-md" onClick={secureCloud.access ? secureCloud.disconnect : secureCloud.connect}>
             {secureCloud.access ? 'Sign out of team' : 'Sign in to a team'}
           </button>
+          {betaCloudEnabled && secureCloud.access && (
+            <>
+              <BetaUsage access={secureCloud.access} />
+              <button className="btn btn-outline btn-md mb-2" onClick={startCloudPractice}>Start a beta practice inning</button>
+            </>
+          )}
         </div>
       )}
       {(page === P.HOME || page === P.GAMES) && <Clubhouse
@@ -366,6 +418,14 @@ function ScoringApp({ secureCloud }) {
           <p className="font-semibold text-lg mb-1">No game in progress</p>
           <p className="text-sm mb-6">Set up a new game first, then come back here to track it.</p>
           <button onClick={() => { setDraftKey('default'); setPage(P.SETUP) }} className="btn btn-primary btn-md">Go to Setup</button>
+        </div>
+      )}
+      {betaCloudEnabled && teamId && page === P.SCORESHEET && finishedGame?.practice && finishedGame.betaSubmission && (
+        <div className="card mx-auto max-w-lg my-2">
+          <p className="text-sm mb-2">Practice only. Send its final score, innings and at-bat count to the beta project. No player details are included.</p>
+          <button className="btn btn-outline btn-md" disabled={Boolean(practiceShare)}
+            onClick={() => sharePractice(finishedGame)}>Share practice result</button>
+          {practiceShare && <p role="status">{practiceShare}</p>}
         </div>
       )}
       {page === P.SCORESHEET && finishedGame && (

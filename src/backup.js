@@ -76,7 +76,14 @@ function prepare(data, rollback = false) {
   const current = read('sft_team')
   const source = data.teamConfig
   if (current?.teamId && current.teamId !== 'local') {
-    if (source?.teamId !== current.teamId) throw new Error('Backup must belong to this cloud team.')
+    if (source?.teamId !== current.teamId) {
+      const betaLocalImport = import.meta.env.VITE_WEB_BETA === 'true' &&
+        import.meta.env.VITE_TEAM_AUTH === 'true' && current.role === 'owner' &&
+        source?.teamId === 'local' && source.name === current.name &&
+        ['roster', 'games', 'schedule'].every(key => !read(fields[key])?.length) &&
+        !data.activeGame && data.games.every(game => !game.practice && game.id !== 'practice')
+      if (!betaLocalImport) throw new Error('Backup must belong to this cloud team. A beta owner can also restore a backup with the same team name into an empty beta team.')
+    }
   } else if (current?.name && source?.name && current.name !== source.name) {
     throw new Error('Backup belongs to a different team.')
   }

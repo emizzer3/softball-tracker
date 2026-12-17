@@ -1,7 +1,9 @@
+import { betaCloudEnabled } from '../betaActivity'
+import { exportAllData } from '../backup'
 import { useEffect, useState } from 'react'
 import { getTeamConfig } from '../storage'
 import { loadViewerData } from '../sync'
-import { bindTeam, listMemberships, register, setTeamMember, signIn, signOut, teamSession } from '../teamAccess'
+import { bindTeam, createBetaTeam, listMemberships, register, setTeamMember, signIn, signOut, teamSession } from '../teamAccess'
 import ViewerPage from './ViewerPage'
 
 export default function TeamAccessPage({ renderScoring }) {
@@ -49,6 +51,19 @@ export default function TeamAccessPage({ renderScoring }) {
     return () => { cancelled = true }
   }, [])
 
+  function downloadLocalBackup() {
+    try {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(exportAllData(), null, 2)], { type: 'application/json' }))
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'dugout-relay-local-beta-backup.json'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch {
+      setError('Could not export this device’s backup.')
+    }
+  }
+
   async function openTeam(team) {
     setBusy(true)
     setError('')
@@ -88,6 +103,22 @@ export default function TeamAccessPage({ renderScoring }) {
       const teams = await listMemberships(account.id)
       setUser(account)
       setMemberships(teams)
+    } catch (problem) {
+      setError(problem.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function startBetaTeam(event) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setBusy(true)
+    setError('')
+    try {
+      await createBetaTeam(String(form.get('team')).trim(), String(form.get('division')).trim())
+      setMemberships(await listMemberships(user.id))
+      setNotice('Your beta team is ready. Select it below to open scoring.')
     } catch (problem) {
       setError(problem.message)
     } finally {
@@ -135,10 +166,27 @@ export default function TeamAccessPage({ renderScoring }) {
         <h1 className="text-xl font-bold">Team sign-in</h1>
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
+        {betaCloudEnabled && config?.teamId === 'local' && (
+          <div className="text-sm space-y-2">
+            <p>Export this device’s games before opening a cloud team. A verified beta team owner can restore a local backup for the same team into an empty team from Team settings.</p>
+            <button className="btn btn-outline btn-md" onClick={downloadLocalBackup}>Export local backup</button>
+          </div>
+        )}
         {user ? (
           <>
             <p>Account ID <code className="break-all">{user.id}</code></p>
             {!memberships.length && <p>Give your account ID to a verified team owner to get access.</p>}
+            {betaCloudEnabled && !memberships.some(team => team.role === 'owner') && (
+              <form className="space-y-2 border-t pt-2" onSubmit={startBetaTeam}>
+                <label className="block">Team name
+                  <input className="input" name="team" required maxLength={80} defaultValue={config?.name} />
+                </label>
+                <label className="block">Division or league
+                  <input className="input" name="division" required maxLength={80} defaultValue={config?.division} />
+                </label>
+                <button className="btn btn-primary btn-md">Create a beta team</button>
+              </form>
+            )}
             {memberships.map(team => (
               <button key={team.teamId} type="button" className="btn btn-outline btn-md w-full" onClick={() => openTeam(team)}>
                 {team.name} · {team.role}

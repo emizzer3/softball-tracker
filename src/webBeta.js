@@ -37,6 +37,7 @@ const practice = {
   "active_game": {
     "setup": {
       "id": "practice",
+      "practice": true,
       "date": "2026-12-17",
       "gameType": "Friendly",
       "innings": 7,
@@ -152,4 +153,13 @@ export function seedWebBetaPractice() {
   for (const [key, value] of Object.entries(practice)) {
     localStorage.setItem('sft_' + key, JSON.stringify(value))
   }
+}
+
+
+export function newBetaPractice() {
+  const game = structuredClone(practice.active_game)
+  game.setup.id = 'beta-practice-' + crypto.randomUUID()
+  game.setup.betaSubmission = crypto.randomUUID()
+  game.setup.date = new Date().toISOString().slice(0, 10)
+  return game
 }

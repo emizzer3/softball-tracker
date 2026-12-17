@@ -20,6 +20,12 @@ export async function register(email, password) {
   if (error) throw error
 }
 
+export async function createBetaTeam(name, division) {
+  const { data, error } = await client().rpc('create_beta_team', { team_name: name, league_name: division })
+  if (error) throw error
+  return data
+}
+
 export async function teamSession() {
   const { data, error } = await client().auth.getSession()
   if (error) throw error
