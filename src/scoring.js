@@ -132,6 +132,9 @@ function scoreOutcome({ setup, battingOrder, gameState: gs }, action, types) {
   const newBases = slots.map(Boolean)
   g.runners = slots.map(slot => slot?.name ?? null)
   const runs = scorers.length
+  // Reaching on an error assumes the error enabled the run. The runner and
+  // team still get credit, while the batter gets no automatic RBI.
+  const rbi = code === 'E' ? 0 : runs
 
   const atBat = {
     id,
@@ -139,7 +142,7 @@ function scoreOutcome({ setup, battingOrder, gameState: gs }, action, types) {
     inning: g.inning,
     half: g.half,
     outcome: code,
-    rbi: runs,
+    rbi,
     bases: [...newBases],
     hitLocation: hitLocation || null,
     ...(isOurBatting ? { finalBalls, finalStrikes, scorers } : { isOpponent: true }),
@@ -173,7 +176,7 @@ function scoreOutcome({ setup, battingOrder, gameState: gs }, action, types) {
 
   const credit = extraPlayLog[0]
   g.lastAction = {
-    code, batter: displayBatter, rbi: runs, doublePlay, triplePlay,
+    code, batter: displayBatter, rbi, doublePlay, triplePlay,
     autoFielder: code === 'K' ? credit?.fielder : null,
     fielder: code !== 'K' ? credit?.fielder : null,
     assister: credit?.assister,

@@ -87,7 +87,7 @@ it('credits both named runners on a two-run homer and preserves them through off
   expect(reload(after).gameState.atBats.at(-1).scorers).toEqual(['A', 'B'])
   expect(reload(after).gameState.runners).toEqual([null, null, null])
   expect(undo(reload(after)).gameState.runners).toEqual(['A', null, null])
-  expect(redo(reload(undo(after)))).toEqual(after)
+  expect(redo(reload(undo(after)))).toEqual(reload(after))
 })
 
 it('credits a substitute who scores on a sacrifice and keeps the original runner in history', () => {
@@ -117,4 +117,18 @@ it('can clear a scored runner, then correct their identity without changing the 
   expect(game.gameState.playLog[0].player).toBe('B')
   expect(game.gameState.awayScore).toBe(1)
   expect(undo(game).gameState.playLog[0].player).toBe('A')
+})
+
+it('scores a runner from third on an error without crediting the batter an RBI', () => {
+  const before = play(start, '3B')
+  const after = play(before, 'E')
+  expect(after.gameState.awayScore).toBe(1)
+  expect(after.gameState.inningScores[0].away).toBe(1)
+  expect(after.gameState.runners).toEqual(['B', null, null])
+  expect(after.gameState.atBats.at(-1)).toMatchObject({
+    outcome: 'E', batter: 'B', scorers: ['A'], rbi: 0,
+  })
+  expect(after.gameState.lastAction).toMatchObject({ code: 'E', batter: 'B', rbi: 0 })
+  expect(undo(reload(after)).gameState).toEqual(reload(before).gameState)
+  expect(redo(reload(undo(after)))).toEqual(reload(after))
 })
