@@ -12,7 +12,7 @@ import { getTeamConfig } from './storage'
 let _client = undefined
 export function _setClientForTesting(client) { _client = client }
 
-function getSupabase() {
+export function getSupabase() {
   if (_client !== undefined) return _client   // covers injected mock AND explicit null (disabled)
   const url = import.meta.env.VITE_SUPABASE_URL
   const key = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -139,7 +139,7 @@ export async function pullAllData(teamId, joining = null) {
     }
     // A switch must update team identity and records within the same journal.
     const changes = joining ? {
-      sft_team: { ...joining.config, setupComplete: true }, sft_pin: joining.pin,
+      sft_team: { ...joining.config, setupComplete: true }, ...(joining.pin ? { sft_pin: joining.pin } : {}),
     } : {}
     const switching = joining && owner !== teamId
     if (switching) {
@@ -257,14 +257,14 @@ export async function createTeam({ name, division, pin }) {
 // ── Load team data for viewer mode (no PIN required) ──────────
 // Returns { teamName, sft_games, sft_roster, sft_schedule, ... }
 // Does NOT write to localStorage — ViewerPage uses this data directly.
-export async function loadViewerData(shortId) {
+export async function loadViewerData(shortId, { teamId } = {}) {
   const client = getSupabase()
   if (!client) throw new Error('Cloud sync not configured')
 
   const { data: team, error: teamError } = await client
     .from('teams')
     .select('id, name, short_id')
-    .eq('short_id', shortId.trim().toUpperCase())
+    .eq(teamId ? 'id' : 'short_id', teamId || shortId.trim().toUpperCase())
     .single()
   if (teamError || !team) throw new Error('Team not found — check the link.')
 

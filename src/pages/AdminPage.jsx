@@ -470,7 +470,7 @@ function BackupSection() {
   )
 }
 
-export default function AdminPage({ onBack }) {
+export default function AdminPage({ onBack, secureCloud = false }) {
   const [unlocked, setUnlocked] = useState(false)
   const [roster, setRoster] = useState(getRoster)
 
@@ -542,7 +542,7 @@ export default function AdminPage({ onBack }) {
         {roster.filter(p => p.active).length} active · {roster.filter(p => !p.active).length} inactive
       </p>
 
-      <TeamIdSection />
+      {!secureCloud && <TeamIdSection />}
       <ChangePinForm />
 
       <BackupSection />

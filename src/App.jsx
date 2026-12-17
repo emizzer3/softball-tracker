@@ -8,6 +8,8 @@ import ScoresheetPage from './pages/ScoresheetPage'
 import SummaryPage from './pages/SummaryPage'
 import SeasonStatsPage from './pages/SeasonStatsPage'
 import OnboardingPage from './pages/OnboardingPage'
+import TeamAccessPage, { TeamMembershipForm } from './pages/TeamAccessPage'
+import { teamAuthEnabled } from './teamAccess'
 import CloudConnectPage from './pages/CloudConnectPage'
 import ViewerPage from './pages/ViewerPage'
 import { beginGame, getActiveGame, finishGame, saveSetupDraft, getSetupDraft, getTeamConfig, setTeamConfig, getDivision } from './storage'
@@ -35,6 +37,15 @@ function initAndMigrate() {
 }
 
 export default function App() {
+  if (!teamAuthEnabled) return <ScoringApp />
+  return (
+    <TeamAccessPage renderScoring={(access, connect, disconnect) => (
+      <ScoringApp key={access?.teamId ?? 'local'} secureCloud={{ access, connect, disconnect }} />
+    )} />
+  )
+}
+
+function ScoringApp({ secureCloud }) {
   const [onboarded, setOnboarded] = useState(initAndMigrate)
   // Intentional: existing users who haven't set up cloud sync will see CloudConnectPage
   // on their first load after this update. They can choose to connect or skip (local-only).
@@ -47,7 +58,9 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(() => navigator.onLine)
   const [syncNotice, setSyncNotice] = useState('')
   const [saveError, setSaveError] = useState('')
-  const teamId = getTeamConfig()?.teamId
+  const teamId = secureCloud ? secureCloud.access?.teamId : getTeamConfig()?.teamId
+  const requiresAuth = Boolean(secureCloud)
+  const canManage = !secureCloud?.access || ['owner', 'manager'].includes(secureCloud.access.role)
   useEffect(() => {
     let disposed = false
     let timer
@@ -63,7 +76,7 @@ export default function App() {
     async function retry(refresh) {
       try {
         if (refresh && cloud) await pullAllData(teamId)
-        if (!disposed) await flushQueue()
+        if (!disposed && (cloud || !requiresAuth)) await flushQueue()
         status()
       } catch {
         if (!disposed) setSyncNotice('Cloud unavailable. Check your connection and retry.')
@@ -94,7 +107,7 @@ export default function App() {
       window.removeEventListener('online', online)
       window.removeEventListener('offline', offline)
     }
-  }, [teamId])
+  }, [teamId, requiresAuth])
 
   const [page, setPage] = useState(P.HOME)
   useEffect(() => {
@@ -106,7 +119,7 @@ export default function App() {
   const [draftKey, setDraftKey] = useState('default')
 
   // ── Viewer mode (?view=SHORT_ID) ───────────────────────────
-  const [viewerShortId] = useState(() => new URLSearchParams(window.location.search).get('view'))
+  const [viewerShortId] = useState(() => secureCloud ? null : new URLSearchParams(window.location.search).get('view'))
   const [viewerData, setViewerData] = useState(null)
   const [viewerError, setViewerError] = useState(null)
   const [viewerLoading, setViewerLoading] = useState(!!viewerShortId)
@@ -114,7 +127,7 @@ export default function App() {
   // ── Join via invite link (?join=SHORT_ID) ──────────────────
   // Sends a new scorer straight into CloudConnectPage's join mode, skipping
   // onboarding — they have no team of their own to name.
-  const [joinShortId] = useState(() => new URLSearchParams(window.location.search).get('join'))
+  const [joinShortId] = useState(() => secureCloud ? null : new URLSearchParams(window.location.search).get('join'))
   const [joinConfirmed, setJoinConfirmed] = useState(false)
   const [joinDismissed, setJoinDismissed] = useState(false)
 
@@ -218,7 +231,7 @@ export default function App() {
     return <OnboardingPage onComplete={() => setOnboarded(true)} />
   }
 
-  if (!cloudConnected) {
+  if (!secureCloud && !cloudConnected) {
     return <CloudConnectPage onComplete={() => setCloudConnected(true)} />
   }
 
@@ -318,13 +331,25 @@ export default function App() {
           Offline — cloud sync unavailable
         </div>
       )}
+      {secureCloud && page === P.HOME && (
+        <div className="max-w-lg mx-auto px-4 pt-2">
+          <button className="btn btn-ghost btn-md" onClick={secureCloud.access ? secureCloud.disconnect : secureCloud.connect}>
+            {secureCloud.access ? 'Sign out of team' : 'Sign in to a team'}
+          </button>
+        </div>
+      )}
       {(page === P.HOME || page === P.GAMES) && <Clubhouse
         gamesOnly={page === P.GAMES} onStart={handleTrackerTab}
         onFixture={handleFixtureSetup} onStats={() => setPage(P.SEASON)}
-        onTeam={() => setPage(P.ADMIN)} onGames={() => setPage(P.GAMES)}
+        onTeam={() => setPage(canManage ? P.ADMIN : P.SEASON)} onGames={() => setPage(P.GAMES)}
         onGame={game => { setFinishedGame(game); setPage(P.SCORESHEET) }}
       />}
-      {page === P.ADMIN      && <AdminPage onBack={() => setPage(P.HOME)} />}
+      {page === P.ADMIN && canManage && <>
+        {secureCloud?.access && <div className="max-w-lg mx-auto px-4 pt-4">
+          <TeamMembershipForm access={secureCloud.access} onSignOut={secureCloud.disconnect} />
+        </div>}
+        <AdminPage onBack={() => setPage(P.HOME)} secureCloud={Boolean(secureCloud)} />
+      </>}
       {page === P.SETUP      && <GameSetupPage draftKey={draftKey} onStart={handleGameStart} onBack={() => setPage(P.HOME)} />}
       {page === P.TRACKER    && currentSetup && (
         <TrackerPage setup={currentSetup} savedState={savedState} onEnd={handleGameEnd} onBack={() => setPage(P.HOME)} />
@@ -365,7 +390,7 @@ export default function App() {
             [P.GAMES, CalendarDays, 'Games'],
             [P.TRACKER, Diamond, hasActiveGame ? 'Resume' : 'Score'],
             [P.SEASON, ChartNoAxesCombined, 'Stats'],
-            [P.ADMIN, UsersRound, 'Team'],
+            ...(canManage ? [[P.ADMIN, UsersRound, 'Team']] : []),
           ].map(([key, Icon, label]) => (
             <button key={key} data-tab={key}
               aria-current={(page === P.SETUP ? P.TRACKER : page) === key ? 'page' : undefined}
