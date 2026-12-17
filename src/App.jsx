@@ -72,7 +72,8 @@ function ScoringApp({ secureCloud }) {
   }, [isOnline, teamId])
 
   const [practiceShare, setPracticeShare] = useState('')
-  const canManage = !secureCloud?.access || ['owner', 'manager'].includes(secureCloud.access.role)
+  const isCloudAdmin = ['owner', 'manager'].includes(secureCloud?.access?.role)
+  const canManage = !secureCloud?.access || isCloudAdmin
   useEffect(() => {
     let disposed = false
     let timer
@@ -414,7 +415,7 @@ function ScoringApp({ secureCloud }) {
         {secureCloud?.access && <div className="max-w-lg mx-auto px-4 pt-4">
           <TeamMembershipForm access={secureCloud.access} onSignOut={secureCloud.disconnect} />
         </div>}
-        <AdminPage onBack={() => setPage(P.HOME)} secureCloud={Boolean(secureCloud)} />
+        <AdminPage onBack={() => setPage(P.HOME)} secureCloud={Boolean(secureCloud)} requirePin={!isCloudAdmin} />
       </>}
       {page === P.SETUP      && <GameSetupPage draftKey={draftKey} onStart={handleGameStart} onBack={() => setPage(P.HOME)} />}
       {page === P.TRACKER    && currentSetup && (

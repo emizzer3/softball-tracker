@@ -23,6 +23,9 @@ export default function ViewerPage({ data, onRefresh, sample = false }) {
         <span className="inline-block mt-1 text-xs bg-blue-100 text-blue-700 font-semibold px-2 py-0.5 rounded-full">
           {sample ? 'Anonymised match records' : 'Viewer mode'}
         </span>
+        {sample && <p className="text-sm text-gray-600 mt-2">
+          Missing pitch counts and some fielding plays are simulated for this demo.
+        </p>}
         {sample && <div className="flex flex-wrap justify-center gap-2 mt-3">
           <a href="./" className="btn btn-ghost btn-md">Back to beta</a>
           <a href="?practice" className="btn btn-outline btn-md">Try a practice inning</a>

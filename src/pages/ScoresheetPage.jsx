@@ -112,15 +112,15 @@ function formatShareText(game, batters) {
     '',
     'Batting:',
   ]
-  for (const { name, AB, H, HR, RBI, AVG, R, estimatedRuns } of batters) {
+  for (const { name, AB, H, HR, RBI, AVG, R } of batters) {
     const extras = []
-    if (R > 0) extras.push(R + (estimatedRuns ? ' R*' : ' R'))
+    if (R > 0) extras.push(`${R} R`)
     if (HR > 0) extras.push(`${HR} HR`)
     if (RBI > 0) extras.push(`${RBI} RBI`)
     lines.push(`  ${name}: ${H}/${AB}${extras.length ? ` (${extras.join(', ')})` : ''} · ${AVG === '-' ? '.000' : AVG}`)
   }
   const note = runNote([game])
-  if (note) lines.push('Runs · ' + note + '. * Includes estimates.')
+  if (note) lines.push('Runs · ' + note + '.')
   return lines.join('\n')
 }
 
@@ -226,7 +226,7 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
         </table>
       </div>
 
-      {note && <p className="text-xs mb-2">Runs · {note}. * Includes estimates.</p>}
+      {note && <p className="text-xs mb-2">Runs · {note}.</p>}
       {/* Main scoresheet grid */}
       <div className="card p-2 overflow-x-auto mb-4">
         <table className="text-xs border-collapse" style={{ minWidth: '100%' }}>
@@ -267,7 +267,7 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
                   })}
                   <td className="px-1 py-1 text-center border-l border-gray-300 font-medium">{t.AB}</td>
                   <td className="px-1 py-1 text-center font-medium">{t.H}</td>
-                  <td className="px-1 py-1 text-center">{t.R}{t.estimatedRuns ? '*' : ''}</td>
+                  <td className="px-1 py-1 text-center">{t.R}</td>
                   <td className="px-1 py-1 text-center">{t.RBI}</td>
                   <td className="px-1 py-1 text-center">{t.BB}</td>
                   <td className="px-1 py-1 text-center">{t.K}</td>

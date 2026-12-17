@@ -476,11 +476,11 @@ function BackupSection() {
   )
 }
 
-export default function AdminPage({ onBack, secureCloud = false }) {
+export default function AdminPage({ onBack, secureCloud = false, requirePin = true }) {
   const [unlocked, setUnlocked] = useState(false)
   const [roster, setRoster] = useState(getRoster)
 
-  if (!unlocked) return <PinGate onUnlock={() => setUnlocked(true)} />
+  if (requirePin && !unlocked) return <PinGate onUnlock={() => setUnlocked(true)} />
 
   function handleAdd(name, type) {
     setRoster(addPlayer(name, type))
@@ -549,7 +549,7 @@ export default function AdminPage({ onBack, secureCloud = false }) {
       </p>
 
       {!secureCloud && <TeamIdSection />}
-      <ChangePinForm />
+      {requirePin && <ChangePinForm />}
 
       <BackupSection />
     </div>
