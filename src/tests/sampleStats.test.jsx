@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
+import { runSummary } from '../runs'
 
 it('opens sample season stats without changing saved team or game data', async () => {
   vi.stubEnv('VITE_WEB_BETA', 'true')
@@ -10,20 +11,23 @@ it('opens sample season stats without changing saved team or game data', async (
   try {
     const { default: App } = await import('../App.jsx')
     const { newBetaPractice, sampleSeason } = await import('../webBeta.js')
-    expect(sampleSeason.sft_roster.map(player => player.type)).toEqual(
-      Array.from({ length: 10 }, (_, index) => index % 2 ? 'SBH' : 'BBH'),
-    )
+    expect(sampleSeason.sft_roster).toHaveLength(14)
     expect(newBetaPractice().battingOrder).toHaveLength(10)
     for (const game of sampleSeason.sft_games) {
       const teamAtBats = game.atBats.filter(atBat => !atBat.isOpponent)
       expect(new Set(teamAtBats.map(atBat => atBat.batter)).size).toBe(10)
-      expect(teamAtBats.reduce((runs, atBat) => runs + atBat.scorers.length, 0)).toBe(game.awayScore)
+      const types = game.battingOrder.map(name => game.roster.find(player => player.name === name)?.type)
+      expect(types).toEqual(Array.from({ length: 10 }, (_, index) =>
+        index % 2 ? (types[0] === 'BBH' ? 'SBH' : 'BBH') : types[0],
+      ))
+      const runs = runSummary(game)
+      expect(runs.confirmed + runs.inferred + runs.missing).toBe(game.weAreHome ? game.homeScore : game.awayScore)
     }
     render(<App />)
     expect(screen.getByRole('heading', { name: 'Wildcats sample stats' })).toBeInTheDocument()
-    expect(screen.getByText('Fictional sample games')).toBeInTheDocument()
-    expect(screen.getAllByText('Millie Harris').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Sophie Taylor').length).toBeGreaterThan(0)
+    expect(screen.getByText('Anonymised match records')).toBeInTheDocument()
+    expect(screen.getAllByText('Alfie Turner').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Oliver Shaw').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: 'Team', exact: true }))
     expect(screen.getByText('Runs Scored vs Allowed')).toBeInTheDocument()
     expect(screen.getByText('Situational Hitting')).toBeInTheDocument()
