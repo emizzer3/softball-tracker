@@ -258,7 +258,7 @@ export function computePlayerGameLog(playerName, gamesInput) {
   const rows = []
 
   for (const game of games) {
-    const abs = (game.atBats || []).filter(ab => ab.batter === playerName)
+    const abs = (game.atBats || []).filter(ab => !ab.isOpponent && ab.batter === playerName)
     if (abs.length === 0) continue
 
     const AB    = abs.filter(ab => !['BB','HBP','SAC'].includes(ab.outcome)).length
@@ -280,7 +280,7 @@ export function computePlayerGameLog(playerName, gamesInput) {
     })
   }
 
-  return rows.sort((a, b) => a.date.localeCompare(b.date))
+  return rows.sort((a, b) => (a.date || '').localeCompare(b.date || ''))
 }
 
 // ── Single-game stat breakdown (for SummaryPage) ──────────────────────────
@@ -337,7 +337,7 @@ export function computeRunsPerGame(gamesInput) {
   return (gamesInput || getGames())
     .filter(g => g.date)
     .map(g => {
-      const weAreHome = g.setup?.weAreHome !== false
+      const weAreHome = (g.weAreHome ?? g.setup?.weAreHome) !== false
       const ourRuns   = weAreHome ? (g.homeScore ?? 0) : (g.awayScore ?? 0)
       const theirRuns = weAreHome ? (g.awayScore ?? 0) : (g.homeScore ?? 0)
       const opponent  = weAreHome ? g.away : g.home
@@ -495,16 +495,26 @@ export function computeOptimalBattingOrder(players, gamesInput) {
 }
 
 // ── BBH vs SBH aggregate batting stats ───────────────────────────────────
-export function computeGroupStats() {
-  const roster = [...getRoster()]
-  const typeMap = Object.fromEntries(roster.map(p => [p.name, p.type]))  // name → 'BBH'|'SBH'
-  const season = computeSeasonStats()  // already computed; reuse
+function seasonRosterTypes(games, roster) {
+  const types = new Map()
+  for (const player of roster) types.set(player.name, player.type)
+  for (const game of games) {
+    for (const player of game.roster || []) {
+      if (!types.has(player.name)) types.set(player.name, player.type)
+    }
+  }
+  return types
+}
+
+export function computeGroupStats(gamesInput, roster = getRoster()) {
+  const typeMap = seasonRosterTypes(gamesInput ?? getGames(), roster)
+  const season = computeSeasonStats(gamesInput)
 
   const groups = { BBH: { AB: 0, H: 0, BB: 0, HR: 0, RBI: 0, K: 0, players: 0 },
                    SBH: { AB: 0, H: 0, BB: 0, HR: 0, RBI: 0, K: 0, players: 0 } }
 
   for (const p of season) {
-    const type = typeMap[p.name]
+    const type = typeMap.get(p.name)
     if (!type || !groups[type]) continue
     const g = groups[type]
     g.AB  += p.AB;  g.H   += p.H;   g.BB  += p.BB
@@ -527,8 +537,8 @@ export function computeGroupStats() {
 }
 
 // ── Season W/L/D record ───────────────────────────────────────
-export function getSeasonRecord() {
-  const games = getGames()
+export function getSeasonRecord(gamesInput) {
+  const games = gamesInput ?? getGames()
   return games.reduce(
     (rec, g) => {
       if (g.result === 'W') rec.W++
@@ -629,12 +639,12 @@ const RATE_TIPS = {
   BBPct: { strength: 'Draws a lot of walks — great eye at the plate.', needsWork: 'Rarely walks — work the count and be more selective.' },
 }
 
-export function computePlayerCard(playerName, gamesInput) {
+export function computePlayerCard(playerName, gamesInput, roster = getRoster()) {
   const games = gamesInput || getGames()
   const seasonStats = computeSeasonStats(games)
   const player = seasonStats.find(s => s.name === playerName)
-  const roster = [...getRoster()]
-  const type = roster.find(p => p.name === playerName)?.type
+  const types = seasonRosterTypes(games, roster)
+  const type = types.get(playerName)
 
   const G     = player?.G || 0
   const AB    = player?.AB || 0
@@ -665,7 +675,7 @@ export function computePlayerCard(playerName, gamesInput) {
   // player themselves if they qualify — matches computeGroupStats' existing
   // "all qualifying players of this type" semantics).
   const teammates = seasonStats.filter(s => {
-    const t = roster.find(p => p.name === s.name)?.type
+    const t = types.get(s.name)
     return t === type && s.AB >= MIN_AB_FOR_OWN_STATS
   })
 

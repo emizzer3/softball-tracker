@@ -121,10 +121,10 @@ function loadImage(src) {
   })
 }
 
-export default function PlayerCardModal({ name, onClose }) {
+export default function PlayerCardModal({ name, games, roster, onClose }) {
   const [flipped, setFlipped] = useState(false)
   const [downloading, setDownloading] = useState(false)
-  const card = computePlayerCard(name)
+  const card = computePlayerCard(name, games, roster)
   const frontRef = useRef(null)
   const backRef = useRef(null)
 
