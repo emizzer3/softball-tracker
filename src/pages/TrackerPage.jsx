@@ -329,20 +329,42 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
               : 'Tap bases to adjust'}</p>
           </div>
           {isOurBatting ? (
-            <div className="live-count">
-              <button onClick={() => addCount('ball')} aria-label="+Ball"><b>{gs.balls}</b>+Ball</button>
-              <button onClick={() => addCount('strike')} aria-label="+Strike"><b>{gs.strikes}</b>+Strike</button>
-              <button onClick={recordOurRun}>+1 Run</button>
-              <button onClick={recordBattingRunnerOut}>Runner Out</button>
-            </div>
+            <section className="live-pitch" aria-labelledby="live-pitch-title">
+              <h3 id="live-pitch-title">Pitch count</h3>
+              <p>Tracks the batter’s pitch patience.</p>
+              <div className="live-count">
+                <button type="button" onClick={() => addCount('ball')}
+                  aria-label={`Add ball, ${gs.balls} of 4 balls${gs.balls === 3 ? ', next ball walks the batter' : ''}`}>
+                  <span><b>{gs.balls}</b> {gs.balls === 1 ? 'ball' : 'balls'}</span>
+                  <small>{gs.balls === 3 ? '+ Ball · Walk' : '+ Ball'}</small>
+                </button>
+                <button type="button" onClick={() => addCount('strike')}
+                  aria-label={`Add strike, ${gs.strikes} of 3 strikes${gs.strikes === 2 ? ', next strike is an out' : ''}`}>
+                  <span><b>{gs.strikes}</b> {gs.strikes === 1 ? 'strike' : 'strikes'}</span>
+                  <small>{gs.strikes === 2 ? '+ Strike · Out' : '+ Strike'}</small>
+                </button>
+              </div>
+            </section>
           ) : (
             <div className="live-field">
-            <button onClick={recordOpponentOut}><b>OUT</b><span>K · G · F{canScoreOutcome(gs, 'SAC') && ' · SAC'}</span></button>
+              <button onClick={recordOpponentOut}><b>OUT</b><span>K · G · F{canScoreOutcome(gs, 'SAC') && ' · SAC'}</span></button>
               <button onClick={recordOpponentRun}><b>RUN</b><span>+1 opponent</span></button>
             </div>
           )}
         </div>
-        {isOurBatting ? outcomes : (
+        {isOurBatting ? (
+          <>
+            {outcomes}
+            <details className="live-detail live-corrections">
+              <summary>Baserunning corrections</summary>
+              <p>Scored plays add runs automatically. Add a run here only if a run was missed, such as an extra run on an overthrow.</p>
+              <div>
+                <button type="button" onClick={recordOurRun}>Add run manually</button>
+                <button type="button" onClick={recordBattingRunnerOut}>Runner out</button>
+              </div>
+            </details>
+          </>
+        ) : (
           <>
             <button className="live-runner-out" onClick={() => setShowRunnerOut(true)}>
               Runner Out

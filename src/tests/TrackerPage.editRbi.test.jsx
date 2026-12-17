@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import TrackerPage from '../pages/TrackerPage'
+import { getActiveGame } from '../storage'
 
 beforeEach(() => localStorage.clear())
 
@@ -38,6 +39,37 @@ function seededGameState() {
     inningScores: [{ home: 0, away: 0 }],
   }
 }
+
+it('shows the batter’s pitch count and records it when the fourth ball walks the batter', () => {
+  const gameState = { ...seededGameState(), balls: 2, strikes: 1 }
+  render(<TrackerPage setup={setup} savedState={{ gameState }} />)
+
+  expect(screen.getByRole('region', { name: 'Pitch count' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Add ball, 2 of 4 balls' }))
+  expect(screen.getByText('+ Ball · Walk')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /Add ball, 3 of 4 balls/ }))
+  expect(getActiveGame().gameState.atBats[0]).toMatchObject({ outcome: 'BB', finalBalls: 3, finalStrikes: 1 })
+  expect(screen.getByRole('button', { name: 'Second base' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('button', { name: 'Add ball, 0 of 4 balls' })).toBeEnabled()
+})
+
+it('keeps manual runs in a collapsed correction section and credits scored plays automatically', () => {
+  render(<TrackerPage setup={setup} savedState={{ gameState: seededGameState() }} />)
+  const corrections = screen.getByText('Baserunning corrections')
+  expect(corrections.closest('details')).not.toHaveAttribute('open')
+
+  fireEvent.click(screen.getByRole('button', { name: 'HR Home Run' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+  expect(getActiveGame().gameState).toMatchObject({ homeScore: 1, atBats: [{ rbi: 1 }] })
+
+  fireEvent.click(corrections)
+  expect(screen.getByText(/Scored plays add runs automatically/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Add run manually' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Unknown runner' }))
+  expect(getActiveGame().gameState).toMatchObject({
+    homeScore: 2, atBats: [{ rbi: 1 }], playLog: [{ type: 'run', player: null }],
+  })
+})
 
 it.each(['bottom', 'top'])('requires a runner for Fielder’s Choice and Sac Fly in the %s half', half => {
   render(<TrackerPage setup={setup} savedState={{ gameState: { ...seededGameState(), half } }} />)
