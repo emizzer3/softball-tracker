@@ -67,3 +67,19 @@ button:enabled { cursor:pointer; touch-action:manipulation }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important }
 }
+
+@page scoresheet-page { size: A4 landscape; margin: 10mm; }
+
+@media print {
+  .scoresheet { page: scoresheet-page; padding: 0; overflow: visible; }
+  .scoresheet .card { overflow: visible; }
+  .scoresheet .sticky { position: static; }
+  .scoresheet tr, .pc-face-flat { break-inside: avoid; }
+  #root:has(.player-card-print) :not(.player-card-print):not(.player-card-print *):not(:has(.player-card-print)) {
+    display: none !important;
+  }
+  #root:has(.player-card-print) .season-view { max-width: none; padding: 0; }
+  .player-card-print { position: static; display: block; background: white; }
+  .player-card-print .player-card-panel { max-height: none; overflow: visible; }
+  .player-card-print .pc-face-flat { print-color-adjust: exact; }
+}

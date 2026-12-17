@@ -54,7 +54,7 @@ export default function SummaryPage({ game, onHome }) {
       <div className="card mb-4">
         <h2 className="font-bold mb-3 flex items-center gap-2"><BarChart2 size={16} /> Team Batting</h2>
         <div className="grid grid-cols-3 gap-3 text-center mb-4">
-          {[['AVG', teamAVG], ['OBP', teamOBP], ['Hits', totalHits], ['AB', totalAB], ['BB', totalBB], ['Outs', totalOuts]].map(([l, v]) => (
+          {[['AVG', teamAVG], ['OBP', teamOBP], ['Hits', totalHits], ['AB', totalAB], ['BB', totalBB], ['Out plays', totalOuts]].map(([l, v]) => (
             <div key={l} className="bg-gray-50 rounded-lg p-2">
               <p className="text-xs text-gray-500">{l}</p>
               <p className="font-bold text-lg">{v}</p>
@@ -67,7 +67,7 @@ export default function SummaryPage({ game, onHome }) {
           <StatBar key={t} label={t} value={n} max={totalAB} color={{ '1B': '#16a34a', '2B': '#2563eb', '3B': '#7c3aed', 'HR': '#dc2626' }[t]} />
         ))}
 
-        <h3 className="text-xs font-semibold text-gray-500 mb-2 mt-3 uppercase tracking-wide">Outs by Type</h3>
+        <h3 className="text-xs font-semibold text-gray-500 mb-2 mt-3 uppercase tracking-wide">Other batting outcomes</h3>
         {Object.entries(outTypes).filter(([,v]) => v > 0).map(([t, n]) => (
           <StatBar key={t} label={t} value={n} max={totalAB} color="#94a3b8" />
         ))}

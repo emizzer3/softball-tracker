@@ -236,6 +236,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
             playLog: gs.playLog,
             fieldingLog: gs.fieldingLog,
             inningScores: gs.inningScores,
+            lastInning: gs.inning,
             homeScore: gs.homeScore,
             awayScore: gs.awayScore,
           })}

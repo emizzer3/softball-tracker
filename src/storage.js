@@ -285,7 +285,9 @@ export function computePlayerGameLog(playerName, gamesInput) {
 
 // ── Single-game stat breakdown (for SummaryPage) ──────────────────────────
 export function computeGameStats(game) {
-  const { atBats = [], battingOrder = [], roster = [], playLog = [], playerPositions = {} } = game
+  const { battingOrder = [], roster = [], playLog = [], playerPositions = {} } = game
+  const atBats = (game.atBats ?? []).filter(ab => !ab.isOpponent)
+  const batters = [...new Set([...battingOrder, ...atBats.map(ab => ab.batter).filter(Boolean)])]
   const rosterMap = Object.fromEntries(roster.map(p => [p.name, p.type]))
 
   // Hit type / out type breakdown
@@ -296,14 +298,14 @@ export function computeGameStats(game) {
     if (outTypes[ab.outcome] !== undefined) outTypes[ab.outcome]++
   }
   const totalHits = Object.values(hitTypes).reduce((a, b) => a + b, 0)
-  const totalOuts = Object.values(outTypes).reduce((a, b) => a + b, 0)
+  const totalOuts = Object.entries(outTypes).reduce((total, [code, count]) => code === 'E' ? total : total + count, 0)
   const totalAB = atBats.filter(ab => !['BB','HBP','SAC'].includes(ab.outcome)).length
   const totalBB = atBats.filter(ab => ab.outcome === 'BB').length
   const teamAVG = totalAB > 0 ? (totalHits / totalAB).toFixed(3).replace(/^0/, '') : '.000'
   const teamOBP = (totalAB + totalBB) > 0 ? ((totalHits + totalBB) / (totalAB + totalBB)).toFixed(3).replace(/^0/, '') : '.000'
 
   // Per-player batting stats
-  const playerStats = battingOrder.map(name => {
+  const playerStats = batters.map(name => {
     const abs = atBats.filter(ab => ab.batter === name)
     const AB  = abs.filter(ab => !['BB','HBP','SAC'].includes(ab.outcome)).length
     const H   = abs.filter(ab => ['1B','2B','3B','HR'].includes(ab.outcome)).length
@@ -312,12 +314,17 @@ export function computeGameStats(game) {
     const RBI = abs.reduce((s, ab) => s + (ab.rbi || 0), 0)
     const HR  = abs.filter(ab => ab.outcome === 'HR').length
     const AVG = AB > 0 ? (H / AB).toFixed(3).replace(/^0/, '') : '-'
+    const R = HR + playLog.filter(play => play.type === 'run' && play.player === name).length
     const type = rosterMap[name]
-    return { name, AB, H, BB, K, RBI, HR, AVG, type }
+    return { name, AB, H, BB, K, R, RBI, HR, AVG, type }
   }).sort((a, b) => b.H - a.H)
 
   // Per-player fielding stats
-  const fieldingStats = battingOrder.map(name => {
+  const fielders = [...new Set([
+    ...batters, ...Object.keys(playerPositions),
+    ...playLog.flatMap(play => [play.fielder, play.assister]).filter(Boolean),
+  ])]
+  const fieldingStats = fielders.map(name => {
     const PO = playLog.filter(l => (l.type === 'putout' || l.type === 'runnerOut') && l.fielder  === name).length
     const A  = playLog.filter(l => (l.type === 'putout' || l.type === 'runnerOut') && l.assister === name).length
     const E  = playLog.filter(l => l.type === 'error'  && l.fielder  === name).length

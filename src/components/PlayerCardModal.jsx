@@ -123,12 +123,14 @@ function loadImage(src) {
 
 export default function PlayerCardModal({ name, games, roster, onClose }) {
   const [flipped, setFlipped] = useState(false)
+  const [exportError, setExportError] = useState('')
   const [downloading, setDownloading] = useState(false)
   const card = computePlayerCard(name, games, roster)
   const frontRef = useRef(null)
   const backRef = useRef(null)
 
   async function handleDownload() {
+    setExportError('')
     setDownloading(true)
     try {
       const [frontPng, backPng] = await Promise.all([
@@ -146,14 +148,16 @@ export default function PlayerCardModal({ name, games, roster, onClose }) {
       link.download = `${name.replace(/\s+/g, '-')}-card.png`
       link.href = canvas.toDataURL('image/png')
       link.click()
+    } catch {
+      setExportError('The image could not be saved. Use Print to save a PDF.')
     } finally {
       setDownloading(false)
     }
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-end justify-center z-50" onClick={onClose}>
-      <div className="bg-white rounded-t-2xl w-full max-w-lg p-4 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+    <div className="player-card-print fixed inset-0 bg-black/50 flex items-end justify-center z-50" onClick={onClose}>
+      <div className="player-card-panel bg-white rounded-t-2xl w-full max-w-lg p-4 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-3 no-print">
           <h3 className="font-bold text-base">{name}'s Card</h3>
           <button onClick={onClose} aria-label="Close" className="btn btn-ghost btn-sm p-1"><X size={18} /></button>
@@ -195,6 +199,7 @@ export default function PlayerCardModal({ name, games, roster, onClose }) {
           <div ref={backRef} className="pc-face-flat"><CardBack card={card} /></div>
         </div>
 
+        {exportError && <p className="no-print mt-2 text-sm" role="alert">{exportError}</p>}
         <div className="flex gap-2 mt-4 no-print">
           <button onClick={handleDownload} disabled={downloading} className="btn btn-ghost btn-md flex-1 gap-1">
             <Download size={16} /> {downloading ? 'Saving…' : 'Download'}
