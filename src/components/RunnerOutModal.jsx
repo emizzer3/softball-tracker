@@ -13,9 +13,9 @@ export default function RunnerOutModal({ mode, battingOrder, playerPositions, on
     return (
       <div className="fixed inset-0 bg-black/50 flex items-end z-50">
         <div className="bg-white rounded-t-2xl w-full p-4">
-          <h3 className="font-bold mb-1">⚡ Runner Out</h3>
+          <h3 className="font-bold mb-1">Runner Out</h3>
           <p className="text-sm text-gray-600 mb-4">
-            Record a baserunning out (caught stealing, picked off). This adds 1 out without changing the current batter.
+            Use this when a runner is tagged out advancing on a hit or is out on an appeal. It adds one out without advancing the batting order. Adjust the bases afterwards if needed.
           </p>
           <div className="flex gap-2">
             <button onClick={onCancel} className="btn btn-ghost btn-md flex-1">Cancel</button>
@@ -31,9 +31,9 @@ export default function RunnerOutModal({ mode, battingOrder, playerPositions, on
   return (
     <div className="fixed inset-0 bg-black/50 flex items-end z-50">
       <div className="bg-white rounded-t-2xl w-full p-4 max-h-[85vh] overflow-y-auto">
-        <h3 className="font-bold mb-1">⚡ CS / Picked Off</h3>
+        <h3 className="font-bold mb-1">Runner Out</h3>
         <p className="text-xs text-gray-500 mb-3">
-          Their runner was thrown out. Tap who made the tag/catch (PO) and who threw it (A). Skip if unsure.
+          Record an out on a runner without ending the current at-bat. Select the player who made the out (PO) and any assist (A), or leave both blank.
         </p>
 
         <div className="mb-3">

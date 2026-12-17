@@ -322,7 +322,10 @@ function TeamIdSection() {
   // The invite link carries the Team ID only — never the PIN, so a forwarded
   // message can't hand someone write access on its own.
   function linkFor(param) {
-    return `${window.location.origin}${window.location.pathname}?${param}=${shortId}`
+    const base = import.meta.env.BASE_URL === './'
+      ? 'https://emizzer3.github.io/softball-tracker/'
+      : window.location.origin + window.location.pathname
+    return `${base}?${param}=${encodeURIComponent(shortId)}`
   }
 
   return (

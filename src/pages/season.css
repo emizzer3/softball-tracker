@@ -1,0 +1,38 @@
+.season-view {
+  --color-blue-50:#eaf1f6; --color-blue-100:#d8e6f1;
+  --color-blue-500:var(--field); --color-blue-600:var(--ink); --color-blue-700:var(--ink);
+  --color-indigo-50:#e4f3ed; --color-indigo-100:#cae9dd;
+  --color-indigo-500:var(--field); --color-indigo-600:var(--field); --color-indigo-700:var(--field);
+  --color-green-600:var(--field); --color-green-500:var(--field);
+  --color-red-400:var(--out); --color-red-500:var(--out); --color-red-600:var(--out);
+  --color-purple-50:#eaf1f6; --color-purple-600:var(--ink);
+  --color-gray-400:#596a7c; --color-gray-500:var(--muted); --color-gray-800:var(--ink);
+  --color-amber-50:#fffbe0; --color-amber-600:#785508;
+  --color-orange-50:#fffbe0; --color-orange-600:#785508;
+}
+.season-view h1 { font-weight:850; letter-spacing:-.035em }
+.season-view .season-record { color:white; background:var(--ink); padding:18px; border-radius:16px }
+.season-view .season-record > p { color:var(--ball); letter-spacing:.06em; margin-bottom:6px }
+.season-view .season-record span { color:white }
+.season-view .season-record .ml-auto { color:#d0e0ef }
+.season-tabs { display:flex; gap:4px; padding:4px; border-radius:12px; background:var(--ink); margin-bottom:14px; flex-wrap:wrap }
+.season-tabs button { flex:1; color:white; font-weight:700; font-size:.82rem; min-height:42px; border-radius:8px; padding-inline:5px }
+.season-tabs button[aria-pressed=true] { background:var(--ball); color:var(--ink) }
+.season-tabs button:focus-visible { outline-color:var(--ball) }
+.season-tabs button:hover:not([aria-pressed=true]) { background:#294863 }
+.season-view .card { box-shadow:none }
+.season-view .card table th { padding-block:9px }
+.season-view .card table td { padding-block:8px }
+.season-view .player-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.player-grid button { display:grid; justify-items:center; container-type:inline-size; min-width:0 }
+.player-grid .preview-face { width:280px; height:400px; zoom:min(.72, calc(100cqw / 280px)); overflow:hidden; position:relative; border:5px solid var(--ink); border-radius:14px; background:white }
+@supports not (zoom: calc(100cqw / 280px)) {
+  .player-grid .preview-face { zoom:.42 }
+}
+@media (max-width: 365px) {
+  .season-view { padding-inline:10px }
+  .season-view h1 { font-size:1rem; line-height:1.2 }
+  .season-view .card:has(> .season-tabs) { padding-inline:8px }
+  .season-tabs { gap:1px }
+  .season-tabs button { padding-inline:2px; font-size:.76rem }
+}

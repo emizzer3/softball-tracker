@@ -5,8 +5,8 @@
   "start_url": "/softball-tracker/",
   "scope": "/softball-tracker/",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#2563eb",
+  "background_color": "#f1f4f6",
+  "theme_color": "#10243e",
   "orientation": "portrait",
   "icons": [
     {

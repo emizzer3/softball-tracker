@@ -1,0 +1,77 @@
+.team-entry {
+  background: #eaf0f2;
+  color: #10243e;
+  min-height: 100dvh;
+  padding: max(22px, env(safe-area-inset-top)) 14px max(22px, env(safe-area-inset-bottom));
+  display: grid;
+  place-items: center;
+}
+.team-entry .entry-panel {
+  width: min(100%, 27rem);
+  min-width: 0;
+  border-radius: 22px;
+  box-shadow: 0 14px 36px #10243e14;
+  background: white;
+  overflow: hidden;
+}
+.team-entry .entry-heading, .game-setup .setup-scoreboard {
+  background: linear-gradient(118deg, #10243e 75%, #193654 75% 84%, #15304d 84%);
+  color: white;
+}
+.team-entry .entry-heading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 26px 20px;
+  border-bottom: 4px solid #f5e548;
+}
+.team-entry .entry-heading span, .game-setup .setup-scoreboard span {
+  color: #f5e548;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  font-size: .72rem;
+  font-weight: 750;
+}
+.team-entry .entry-heading svg { color: #f5e548; flex-shrink: 0 }
+.team-entry .entry-heading h1 { font-size: clamp(1.2rem, 6vw, 1.6rem); font-weight: 820; letter-spacing: -.03em; color: white }
+.team-entry .entry-body { padding: clamp(16px, 5vw, 24px) }
+.team-entry label { font-weight: 650; color: #10243e }
+.team-entry .setup-note, .team-entry .bg-blue-50 {
+  background: #edf7f4;
+  border: 0;
+  color: #005748;
+  border-radius: 12px;
+  padding: 12px;
+  font-size: .85rem;
+  line-height: 1.5;
+}
+.team-entry .entry-choice-icon { float: left; color: #006754; margin: 5px 14px 6px 0 }
+.team-entry button:has(.entry-choice-icon):hover { border-color: #006754; background: #edf7f4 }
+.team-entry [role=alert], .game-setup .remove-ringer { color: #b52c3c }
+.team-entry [aria-invalid=true] { border-color: #b52c3c }
+.game-setup .setup-scoreboard { border-radius: 18px; padding: 16px 14px 5px; margin-bottom: 14px }
+.game-setup .setup-scoreboard h1 { color: white; letter-spacing: -.035em }
+.game-setup .setup-scoreboard p { overflow-wrap: anywhere; color: #e0e9f3 }
+.game-setup .setup-scoreboard button { color: white; display: grid; place-items: center }
+.game-setup .setup-scoreboard button[aria-label="Back to home"] { background: #ffffff1a; border-radius: 14px }
+.game-setup .setup-stages { margin-top: 17px; display: grid; gap: 5px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 3.2rem), 1fr)) }
+.game-setup .setup-stages button { font-weight: 650; font-size: .78rem; border-top: 4px solid #63788e; border-radius: 2px }
+.game-setup .setup-stages button[data-done=true] { border-color: #5edab1 }
+.game-setup .setup-stages button[aria-current] { color: #f5e548; border-color: currentColor }
+.game-setup .setup-step { scroll-margin-top: calc(env(safe-area-inset-top) + 16px) }
+.game-setup .setup-step[data-done=true] { border-color: #79b5a6 }
+.game-setup .setup-step[data-done=true] h2, .game-setup .text-green-500 { color: #006754 }
+.game-setup button, .team-entry button { min-height: 44px; min-width: 44px }
+.game-setup .input, .team-entry .input { font-size: 16px; min-height: 46px; min-width: 0; max-width: 100% }
+.game-setup .btn.flex-1 { padding-inline: 5px; overflow-wrap: anywhere; white-space: normal }
+.game-setup .text-gray-500, .team-entry .text-gray-500 { color: #51637a }
+.game-setup .remove-ringer { display: grid; place-items: center; background: #fff0f2; border-radius: 10px }
+.game-setup :focus-visible, .team-entry :focus-visible { outline: 3px solid #006754; outline-offset: 2px }
+.game-setup .setup-scoreboard :focus-visible { outline-color: #f5e548 }
+@media (max-width: 375px) {
+  .game-setup .setup-step { padding: 12px }
+  .game-setup .setup-step .grid-cols-2 { grid-template-columns: 1fr }
+  .game-setup .setup-step .flex.gap-2 { flex-wrap: wrap }
+  .game-setup .setup-scoreboard h1 { font-size: 1.1rem }
+  .game-setup .setup-step .btn-sm { font-size: .78rem }
+}

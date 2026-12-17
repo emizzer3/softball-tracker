@@ -1,3 +1,5 @@
+import './season.css'
+import FieldSurface from '../components/FieldSurface'
 import { useState } from 'react'
 import { CalendarDays, RefreshCw } from 'lucide-react'
 import { computeSeasonStats, computePlayerGameLog, computeRunsPerGame } from '../storage'
@@ -8,29 +10,12 @@ const SPRAY_COLORS = {
   'F':  '#ef4444', 'G':  '#dc2626', 'SAC': '#f97316',
   'E':  '#f59e0b', 'FC': '#d97706',
 }
-const FW = 280, FH = 260
-const FH_PT = [140, 250]
-const F1B = [210, 180], F2B = [140, 151], F3B = [70, 180]
-const FLF = [9, 119], FRF = [271, 119]
 
 function SprayDiamond({ dots, highlightBatter, onDotTap, selectedIdx }) {
   return (
-    <svg viewBox={`0 0 ${FW} ${FH}`} className="w-full">
-      <path d={`M ${FH_PT[0]},${FH_PT[1]} L ${FLF[0]},${FLF[1]} A 185,185 0 0,1 ${FRF[0]},${FRF[1]} Z`} fill="#86efac" opacity="0.35" />
-      <circle cx={140} cy={200} r={73} fill="#d4a264" opacity="0.3" />
-      <line x1={FH_PT[0]} y1={FH_PT[1]} x2={FLF[0]} y2={FLF[1]} stroke="#94a3b8" strokeWidth={1.5} strokeDasharray="5 3" />
-      <line x1={FH_PT[0]} y1={FH_PT[1]} x2={FRF[0]} y2={FRF[1]} stroke="#94a3b8" strokeWidth={1.5} strokeDasharray="5 3" />
-      <path d={`M ${FLF[0]},${FLF[1]} A 185,185 0 0,1 ${FRF[0]},${FRF[1]}`} fill="none" stroke="#94a3b8" strokeWidth={1.5} />
-      <line x1={FH_PT[0]} y1={FH_PT[1]} x2={F1B[0]} y2={F1B[1]} stroke="#475569" strokeWidth={1.5} />
-      <line x1={F1B[0]} y1={F1B[1]} x2={F2B[0]} y2={F2B[1]} stroke="#475569" strokeWidth={1.5} />
-      <line x1={F2B[0]} y1={F2B[1]} x2={F3B[0]} y2={F3B[1]} stroke="#475569" strokeWidth={1.5} />
-      <line x1={F3B[0]} y1={F3B[1]} x2={FH_PT[0]} y2={FH_PT[1]} stroke="#475569" strokeWidth={1.5} />
-      <circle cx={140} cy={200} r={9} fill="#c9a87c" stroke="#a07840" strokeWidth={1} />
-      {[F1B, F2B, F3B].map(([bx, by], i) => (
-        <rect key={i} x={bx-6} y={by-6} width={12} height={12} transform={`rotate(45,${bx},${by})`} fill="white" stroke="#475569" strokeWidth={1.5} />
-      ))}
-      <polygon points={`${FH_PT[0]},${FH_PT[1]-9} ${FH_PT[0]-8},${FH_PT[1]-3} ${FH_PT[0]-6},${FH_PT[1]+7} ${FH_PT[0]+6},${FH_PT[1]+7} ${FH_PT[0]+8},${FH_PT[1]-3}`} fill="#64748b" />
-      {dots.map((d, i) => {
+    <svg viewBox="0 0 280 260" className="w-full">
+        <FieldSurface />
+        {dots.map((d, i) => {
         const dimmed = highlightBatter && d.batter !== highlightBatter
         const isSelected = selectedIdx === i
         const r = dots.length > 50 ? 5 : 7
@@ -105,7 +90,7 @@ export default function ViewerPage({ data, onRefresh }) {
   function fmtDelta(v) { return (v >= 0 ? '+' : '') + v.toFixed(3).replace(/^0/, '').replace(/^-0/, '-') }
 
   return (
-    <div className="max-w-lg mx-auto p-4 pb-16">
+    <div className="season-view max-w-lg mx-auto p-4 pb-16">
       {/* Header */}
       <div className="text-center py-6">
         <h1 className="text-2xl font-black tracking-tight text-gray-800">{teamName}</h1>
@@ -143,7 +128,7 @@ export default function ViewerPage({ data, onRefresh }) {
 
         {/* Season record */}
         {gamesPlayed > 0 && (
-          <div className="card p-3 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-100">
+          <div className="card p-3 season-record">
             <p className="text-xs font-semibold text-blue-500 uppercase tracking-wide mb-1">Season Record</p>
             <div className="flex items-center gap-3">
               <span className="text-2xl font-black text-green-600">{record.W}W</span>
@@ -187,21 +172,14 @@ export default function ViewerPage({ data, onRefresh }) {
         {/* Stats card with tabs */}
         {stats.length > 0 && (
           <div className="card p-3">
-            {/* Tab header */}
-            <div className="flex gap-1 mb-2">
-              {[['batting', '⚾ Batting'], ['trends', '📈 Trends'], ['insights', '💡 Insights']].map(([key, label]) => (
-                <button
-                  key={key}
-                  onClick={() => setActiveTab(key)}
-                  className={`px-3 py-1 rounded text-sm font-semibold transition-colors ${activeTab === key ? 'bg-blue-600 text-white' : 'text-gray-500 hover:text-gray-700'}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {/* Batting tab */}
-            {activeTab === 'batting' && (
+            <div className="season-tabs" role="group" aria-label="Statistics">
+            {['batting','trends','insights'].map(key => (
+              <button key={key} aria-pressed={activeTab === key} onClick={() => setActiveTab(key)}>
+                {key[0].toUpperCase() + key.slice(1)}
+              </button>
+            ))}
+          </div>
+          {activeTab === 'batting' && (
               <div className="overflow-x-auto">
                 <table className="w-full text-xs border-collapse">
                   <thead>
@@ -281,7 +259,7 @@ export default function ViewerPage({ data, onRefresh }) {
                         {runs.map(g => {
                           const ourH    = Math.max(Math.round((g.ourRuns   / maxRuns) * BAR_H), 4)
                           const theirH  = Math.max(Math.round((g.theirRuns / maxRuns) * BAR_H), 4)
-                          const barColor = g.result === 'W' ? '#22c55e' : g.result === 'L' ? '#f87171' : '#9ca3af'
+                          const barColor = g.result === 'W' ? '#006754' : g.result === 'L' ? '#b52c3c' : '#9ca3af'
                           const active = tappedBar === g.gameId
                           return (
                             <div key={g.gameId} className="flex flex-col items-center cursor-pointer self-end" onClick={() => setTappedBar(active ? null : g.gameId)}>
@@ -325,10 +303,10 @@ export default function ViewerPage({ data, onRefresh }) {
                             <div key={g.gameId} className="flex flex-col items-center cursor-pointer self-end" onClick={() => setTappedBar(active ? null : g.gameId)}>
                               <span className="text-[10px] font-bold text-gray-600 leading-none mb-1">{g.total}</span>
                               <div className="flex flex-col-reverse rounded-t-sm overflow-hidden w-full transition-all" style={{ height: Math.max(totalH, 4), opacity: active ? 1 : 0.8 }}>
-                                {sngH > 0 && <div style={{ height: sngH, backgroundColor: '#bae6fd' }} />}
-                                {dblH > 0 && <div style={{ height: dblH, backgroundColor: '#3b82f6' }} />}
-                                {triH > 0 && <div style={{ height: triH, backgroundColor: '#7c3aed' }} />}
-                                {hrsH > 0 && <div style={{ height: hrsH, backgroundColor: '#f59e0b' }} />}
+                                {sngH > 0 && <div style={{ height: sngH, backgroundColor: '#91d2bf' }} />}
+                                {dblH > 0 && <div style={{ height: dblH, backgroundColor: '#006754' }} />}
+                                {triH > 0 && <div style={{ height: triH, backgroundColor: '#10243e' }} />}
+                                {hrsH > 0 && <div style={{ height: hrsH, backgroundColor: '#f5e548' }} />}
                               </div>
                               <span className="text-[10px] text-gray-400 leading-tight mt-1 text-center w-full truncate">{g.date.slice(5)}</span>
                               <span className={`text-[9px] font-bold leading-none ${g.result === 'W' ? 'text-green-500' : g.result === 'L' ? 'text-red-400' : 'text-gray-400'}`}>{g.result}</span>
@@ -340,10 +318,10 @@ export default function ViewerPage({ data, onRefresh }) {
                         })}
                       </div>
                       <div className="flex gap-4 mt-1.5 text-[10px] text-gray-400">
-                        <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#bae6fd' }} />1B</span>
-                        <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#3b82f6' }} />2B</span>
-                        <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#7c3aed' }} />3B</span>
-                        <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#f59e0b' }} />HR</span>
+                        <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#91d2bf' }} />1B</span>
+                        <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#006754' }} />2B</span>
+                        <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#10243e' }} />3B</span>
+                        <span className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: '#f5e548' }} />HR</span>
                       </div>
                     </div>
                   )}
@@ -376,7 +354,7 @@ export default function ViewerPage({ data, onRefresh }) {
                         />
                       </div>
                       <div className="flex flex-wrap justify-center gap-3 mt-2 text-[10px] text-gray-400">
-                        {[['#22c55e','1B'],['#16a34a','2B'],['#15803d','3B'],['#052e16','HR'],['#ef4444','Flyout'],['#dc2626','Ground'],['#f59e0b','E/FC']].map(([c,l]) => (
+                        {[['#006754','1B'],['#16a34a','2B'],['#15803d','3B'],['#052e16','HR'],['#ef4444','Flyout'],['#dc2626','Ground'],['#f5e548','E/FC']].map(([c,l]) => (
                           <span key={l} className="flex items-center gap-1"><span className="inline-block w-3 h-2.5 rounded-sm" style={{ backgroundColor: c }} />{l}</span>
                         ))}
                       </div>

@@ -1,0 +1,169 @@
+.live-game {
+  --ink: #10243e;
+  --ball: #f5e548;
+  --grass: #006754;
+  --out: #b52c3c;
+  --line: #d8e1e8;
+  color: var(--ink);
+  width: min(100%, 540px);
+  margin: auto;
+  padding: 0 12px calc(86px + env(safe-area-inset-bottom));
+  font-variant-numeric: tabular-nums;
+}
+.live-game :is(.live-tools, .live-strip, .live-strip span, .live-plate, .live-manage) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.live-game :is(.live-tools, .live-manage, .live-outcomes, .live-errors, .live-count, .live-field) button,
+.live-game :is(.live-runner-out, .live-end) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.live-game button:active:not(:disabled) { filter: brightness(.9); }
+.live-game button:focus-visible { outline: 3px solid #1586be; outline-offset: 1px; }
+.live-game .live-tools { justify-content: flex-end; }
+.live-game .live-tools button { padding-inline: 6px; }
+.live-game .live-tools button:first-child:nth-last-child(3) { margin-right: auto; }
+.live-game .live-tools button:disabled { color: #6b7786; cursor: default; }
+.live-game .live-board { background: var(--ink); color: white; border-radius: 16px 16px 0 0; }
+.live-game .live-strip, .live-game :is(.live-board,.live-plate) small {
+  font-size: 11px;
+  line-height: 1.3;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .09em;
+}
+.live-game .live-strip {
+  color: var(--ball);
+  padding: 7px 14px;
+  border-bottom: 1px solid #ffffff2e;
+}
+.live-game .live-strip span { margin-left: auto; color: white; }
+.live-game .live-scores {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 65px minmax(0,1fr);
+  text-align: center;
+  padding: 6px;
+}
+.live-game .live-scores > div { display: grid; align-content: center; justify-items: center; }
+.live-game .live-scores small { color: #c6d3df; }
+.live-game .live-scores b { font-size: 14px; line-height: 1.2; overflow-wrap: anywhere; }
+.live-game .live-outs i {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid #b3c2d1;
+  border-radius: 50%;
+  margin: 2px;
+}
+.live-game .live-outs i[data-filled=true] { background: var(--ball); border-color: var(--ball); }
+.live-game .live-plate {
+  justify-content: space-between;
+  padding: 6px 12px;
+  line-height: 1.25;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 0 0 14px 14px;
+  overflow-wrap: anywhere;
+}
+.live-game .live-plate small { display: block; color: var(--grass); }
+.live-game .live-plate h2 { font-size: 19px; font-weight: 850; }
+.live-game .live-plate em {
+  display: inline-block;
+  vertical-align: middle;
+  background: var(--ball);
+  font-style: normal;
+  font-size: 11px;
+  padding: 3px 5px;
+  border-radius: 5px;
+}
+.live-game .live-plate > div + div { max-width: 42%; font-size: 13px; text-align: right; }
+.live-game .live-plate p, .live-game .live-runners p { font-size: 11px; color: #495c71; }
+.live-game .live-runners {
+  display: grid;
+  grid-template-columns: 132px minmax(0,1fr);
+  align-items: center;
+  gap: 8px;
+  margin: 7px 0;
+  text-align: center;
+}
+.live-game .live-diamond { position: relative; width: 132px; height: 104px; }
+.live-game .live-diamond button {
+  position: absolute;
+  top: 38px;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.live-game .live-diamond button:nth-of-type(1) { right: 0; }
+.live-game .live-diamond button:nth-of-type(2) { top: 0; left: 44px; }
+.live-game .live-diamond button:nth-of-type(3) { left: 0; }
+.live-game .live-diamond span {
+  width: 29px;
+  height: 29px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  border: 2px solid var(--grass);
+  background: white;
+  transform: rotate(45deg);
+}
+.live-game .live-diamond b { transform: rotate(-45deg); font-size: 15px; }
+.live-game .live-diamond button[aria-pressed=true] span {
+  border-color: var(--ink);
+  background: var(--ball);
+  box-shadow: 0 0 0 3px var(--ink);
+}
+.live-game :is(.live-count,.live-outcomes,.live-field,.live-errors) {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 6px;
+}
+.live-game :is(.live-count,.live-outcomes,.live-errors,.live-manage) button,
+.live-game .live-runner-out { background: white; border: 1px solid var(--line); }
+.live-game .live-count button { font-size: 13px; }
+.live-game .live-count b { font-size: 21px; }
+.live-game .live-count button:nth-child(3) { background: var(--ball); border: none; }
+.live-game .live-count button:nth-child(4) { color: var(--out); }
+.live-game .live-field button { flex-direction: column; min-height: 94px; background: var(--ball); }
+.live-game .live-field button:first-child { color: white; background: var(--out); }
+.live-game .live-field b { font-size: 22px; }
+.live-game .live-field span { font-size: 11px; }
+.live-game .live-outcomes { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.live-game .live-outcomes button {
+  flex-direction: column;
+  gap: 2px;
+  min-height: 54px;
+  padding: 4px 2px;
+  font-size: 11px;
+}
+.live-game .live-outcomes strong { font-size: 19px; line-height: 1.1; font-weight: 850; }
+.live-game .live-outcomes [data-tone=btn-success] { background: var(--grass); color: white; }
+.live-game .live-outcomes [data-tone=btn-danger] { background: var(--out); color: white; }
+.live-game .live-outcomes [data-tone=btn-primary] { background: var(--ink); color: white; }
+.live-game .live-outcomes [data-tone=btn-warning] { background: #fff8c1; border-color: #e4d457; }
+.live-game .live-manage { margin: 8px 0; }
+.live-game .live-manage button { flex: 1; }
+.live-game :is(.live-runner-out,.live-end) { width: 100%; margin-bottom: 6px; }
+.live-game .live-end { color: var(--out); }
+.live-game .live-detail { border-bottom: 1px solid var(--line); }
+.live-game .live-detail summary { cursor: pointer; font-size: 14px; font-weight: 700; padding: 12px 4px; }
+.live-game .live-detail > div { margin-bottom: 8px; }
+@media (max-width: 355px) {
+  .live-game { padding-inline: 7px; }
+  .live-game .live-count button { flex-direction: column; font-size: 12px; gap: 1px; }
+  .live-game .live-manage button { font-size: 13px; }
+}

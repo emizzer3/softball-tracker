@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Softball Tracker</string>
+    <string name="title_activity_main">Softball Tracker</string>
+    <string name="package_name">uk.co.softballtracker.app</string>
+    <string name="custom_url_scheme">uk.co.softballtracker.app</string>
+</resources>

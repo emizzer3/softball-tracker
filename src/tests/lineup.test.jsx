@@ -44,7 +44,7 @@ describe('substitution history', () => {
     expect(screen.getByRole('button', { name: 'Confirm Sub' })).toBeDisabled()
   })
 
-  it('awards second base to a BBH substitute walking after a reload', () => {
+  it('awards first base to a BBH substitute walking after a reload', () => {
     const first = render(<TrackerPage setup={{ ...setup, weAreHome: false }} />)
     selectSub('Alice')
     click('Confirm Sub')
@@ -54,7 +54,7 @@ describe('substitution history', () => {
     click(/Walk/)
     const { atBats, bases } = getActiveGame().gameState
     expect(atBats).toMatchObject([{ batter: 'Casey', outcome: 'BB' }])
-    expect(bases).toEqual([false, true, false])
+    expect(bases).toEqual([true, false, false])
   })
 
   it('restores the lineup and play log on undo and redo across reloads', () => {

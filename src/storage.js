@@ -1,5 +1,5 @@
 import { atomicWrite } from './persistence'
-import { FIELD_HOME } from './components/softballFieldConstants'
+import { FIELD_HOME, infieldHit } from './components/softballFieldConstants'
 
 // Keys
 const K = {
@@ -219,7 +219,7 @@ export function computeSeasonStats(gamesInput) {
       else if (result === 'D') s.D++
     }
 
-    // runs, stolen bases, putouts, assists, errors from play log
+    // runs, putouts, assists, errors from play log
     for (const play of (game.playLog || [])) {
       if (play.type === 'run'    && play.player)   ensure(play.player).R++
       if (play.type === 'error'  && play.fielder)  ensure(play.fielder).E++
@@ -556,13 +556,12 @@ const MIN_OUTS_FOR_BREAKDOWN = 3
 const MIN_ZONE_SAMPLE = 2
 const ZONE_ORDER = ['Infield Left', 'Infield Center', 'Infield Right', 'Outfield Left', 'Outfield Center', 'Outfield Right']
 
-function classifyZone(x, y) {
+function classifyZone(x, y, fieldVersion) {
   const dx = x - FIELD_HOME[0]
   const dy = y - FIELD_HOME[1]
   const angle = Math.atan2(dx, -dy) * (180 / Math.PI) // 0deg = straight up the middle, + = toward right field
   const side = angle < -15 ? 'Left' : angle > 15 ? 'Right' : 'Center'
-  const distFromMound = Math.hypot(x - 140, y - 200) // infield-dirt circle center, matches ScoresheetPage
-  const depth = distFromMound <= 73 ? 'Infield' : 'Outfield' // matches ScoresheetPage's infield-dirt radius
+  const depth = infieldHit({ x, y, fieldVersion }) ? 'Infield' : 'Outfield'
   return `${depth} ${side}`
 }
 
@@ -573,6 +572,7 @@ function computeSeasonSpray(playerName, games) {
       if (ab.batter !== playerName || ab.isOpponent || !ab.hitLocation) continue
       dots.push({
         x: ab.hitLocation.x, y: ab.hitLocation.y, outcome: ab.outcome,
+        ...(ab.hitLocation.fieldVersion === 2 ? { fieldVersion: 2 } : {}),
         isHit: ['1B', '2B', '3B', 'HR'].includes(ab.outcome),
       })
     }
@@ -581,7 +581,7 @@ function computeSeasonSpray(playerName, games) {
 
   const zoneStats = {}
   for (const dot of dots) {
-    const zone = classifyZone(dot.x, dot.y)
+    const zone = classifyZone(dot.x, dot.y, dot.fieldVersion)
     if (!zoneStats[zone]) zoneStats[zone] = { total: 0, hits: 0 }
     zoneStats[zone].total++
     if (dot.isHit) zoneStats[zone].hits++

@@ -1,7 +1,8 @@
+import './setup.css'
 import { useState, useMemo, useEffect } from 'react'
-import { CheckCircle, Circle, AlertCircle, ChevronLeft, GripVertical, X } from 'lucide-react'
-import { DndContext, PointerSensor, TouchSensor, useSensor, useSensors, closestCenter } from '@dnd-kit/core'
-import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } from '@dnd-kit/sortable'
+import { CheckCircle, Circle, AlertCircle, ChevronLeft, GripVertical, X, Shuffle, ChartNoAxesColumn, Timer, Play } from 'lucide-react'
+import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, useSensor, useSensors, closestCenter } from '@dnd-kit/core'
+import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { getRoster, getTeams, getDivision, getTournaments, rememberTournament, getSetupDraft, saveSetupDraft, clearSetupDraft, getTeamConfig, computeOptimalBattingOrder } from '../storage'
 import { pushKey } from '../sync'
@@ -10,7 +11,7 @@ import { pushKey } from '../sync'
 // type on every render (which causes unmount/remount and scroll-to-top on iOS).
 function Step({ n, done, label, children }) {
   return (
-    <div className="card mb-3">
+    <div id={`step-${n}`} className="card setup-step mb-3" data-done={done}>
       <div className="flex items-center gap-2 mb-3">
         {done
           ? <CheckCircle size={20} className="text-green-500 shrink-0" />
@@ -230,6 +231,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
 
   // DnD sensors — PointerSensor for desktop/mouse, TouchSensor for iPhone
   const sensors = useSensors(
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
     useSensor(PointerSensor),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 5 } }),
   )
@@ -239,25 +241,41 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
   const sbh = allPlayers.filter(p => p.type === 'SBH')
   const assignedCount = Object.keys(fieldingLineup).length
   const hasDraft = !!draft
+  const steps = [
+    ['Details', detailsOk], ['Players', playersOk], ['Order', orderOk],
+    ['Fielding', fieldingOk],
+  ]
+  const nextStep = steps.findIndex(([, done]) => !done)
+  const showDH = orderOk && order.length >= 12
 
   return (
-    <div className="max-w-lg mx-auto p-4 pb-24">
-
-      {/* Header with back button */}
-      <div className="flex items-center gap-2 mb-1">
-        <button onClick={onBack} className="btn btn-ghost btn-sm p-1 -ml-1">
-          <ChevronLeft size={20} />
-        </button>
-        <h1 className="text-2xl font-bold">⚾ Game Setup</h1>
+    <div className="game-setup max-w-lg mx-auto p-4 pb-24">
+      <div className="setup-scoreboard">
+        <div className="flex items-center gap-3">
+          <button onClick={onBack} aria-label="Back to home">
+            <ChevronLeft size={24} />
+          </button>
+          <div className="flex-1">
+            <h1 className="text-2xl font-bold">Game Setup</h1>
+            {division && <p className="text-sm">{division}</p>}
+          </div>
+          <span role="status">{steps.filter(([, done]) => done).length} / 4 ready</span>
+        </div>
+        <div className="setup-stages">
+          {steps.map(([name, done], i) => (
+            <button key={name} data-done={done} aria-current={nextStep === i ? 'step' : undefined}
+              aria-label={name + (done ? ' complete' : '')}
+              onClick={() => document.getElementById('step-' + (i === 3 && showDH ? 5 : i + 1))?.scrollIntoView({ block: 'start' })}>
+              {name}
+            </button>
+          ))}
+        </div>
       </div>
-      {division
-        ? <p className="text-sm text-gray-500 mb-3 ml-7">{division}</p>
-        : <div className="mb-3" />}
 
       {/* Draft restored banner */}
       {hasDraft && (
         <div className="flex items-center justify-between bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3 text-sm">
-          <span className="text-amber-800">↩ Setup restored from last time</span>
+          <span className="text-amber-800">Setup restored from last time</span>
           <button
             onClick={() => { clearSetupDraft(draftKey); window.location.reload() }}
             className="text-xs text-amber-600 underline ml-2 shrink-0"
@@ -272,14 +290,14 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
         <div className="space-y-3">
           <div>
             <label className="label">Date</label>
-            <input className="input" type="date" value={date} onChange={e => { setDate(e.target.value); setDetailsOk(false) }} />
+            <input className="input" aria-label="Date" type="date" value={date} onChange={e => { setDate(e.target.value); setDetailsOk(false) }} />
           </div>
           <div>
             <label className="label">Game Type</label>
             <div className="flex gap-2">
               {GAME_TYPES.map(t => (
                 <button key={t}
-                  onClick={() => { setGameType(t); resetTeamFields() }}
+                  aria-pressed={gameType === t} onClick={() => { setGameType(t); resetTeamFields() }}
                   className={`btn btn-sm flex-1 ${gameType === t ? 'btn-primary' : 'btn-ghost'}`}>{t}</button>
               ))}
             </div>
@@ -291,7 +309,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
               <label className="label">Tournament Name</label>
               <input
                 className="input"
-                placeholder="e.g. Bristol Summer Cup 2026"
+                aria-label="Tournament Name" placeholder="e.g. Bristol Summer Cup 2026"
                 value={tournamentName}
                 onChange={e => { setTournamentName(e.target.value); setDetailsOk(false) }}
               />
@@ -314,14 +332,14 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
             <label className="label">Are {OUR_TEAM || 'your team'} home or away?</label>
             <div className="flex gap-2">
               <button type="button"
-                onClick={() => { setWeAreHome(true); setDetailsOk(false) }}
+                aria-pressed={weAreHome} onClick={() => { setWeAreHome(true); setDetailsOk(false) }}
                 className={`btn btn-sm flex-1 ${weAreHome ? 'btn-primary' : 'btn-ghost'}`}>
-                🏠 Home
+                Home
               </button>
               <button type="button"
-                onClick={() => { setWeAreHome(false); setDetailsOk(false) }}
+                aria-pressed={!weAreHome} onClick={() => { setWeAreHome(false); setDetailsOk(false) }}
                 className={`btn btn-sm flex-1 ${!weAreHome ? 'btn-primary' : 'btn-ghost'}`}>
-                ✈️ Away
+                Away
               </button>
             </div>
           </div>
@@ -331,18 +349,18 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
             <label className="label">Opponent</label>
             {isLeague ? (
               <>
-                <select className="input" value={oppTeam}
+                <select className="input" aria-label="Opponent" value={oppTeam}
                   onChange={e => { setOppTeam(e.target.value); setDetailsOk(false) }}>
                   <option value="">Select…</option>
                   {teams.filter(t => t !== OUR_TEAM).map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
                 {oppTeam === 'Other' && (
-                  <input className="input mt-1" placeholder="Team name…" value={oppOther}
+                  <input className="input mt-1" placeholder="Team name…" aria-label="Other opponent" value={oppOther}
                     onChange={e => { setOppOther(e.target.value); setDetailsOk(false) }} />
                 )}
               </>
             ) : (
-              <input className="input" placeholder="Opponent name…" value={oppFree}
+              <input className="input" placeholder="Opponent name…" aria-label="Opponent" value={oppFree}
                 onChange={e => { setOppFree(e.target.value); setDetailsOk(false) }} />
             )}
           </div>
@@ -354,7 +372,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
               <div className="flex gap-2">
                 {[1,2,3,4].map(n => (
                   <button key={n} type="button"
-                    onClick={() => { setPitch(n); setDetailsOk(false) }}
+                    aria-pressed={pitch === n} onClick={() => { setPitch(n); setDetailsOk(false) }}
                     className={`btn btn-sm px-4 ${pitch === n ? 'btn-primary' : 'btn-ghost'}`}>
                     {n}
                   </button>
@@ -362,7 +380,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
                 {pitch && (
                   <button type="button"
                     onClick={() => { setPitch(null); setDetailsOk(false) }}
-                    className="btn btn-sm btn-ghost text-xs text-gray-400">
+                    className="btn btn-sm btn-ghost text-xs text-gray-600">
                     clear
                   </button>
                 )}
@@ -372,13 +390,13 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
 
           {isTournament && (
             <div className="flex items-center gap-2 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2">
-              <span className="text-lg">⏱</span>
+              <Timer size={18} aria-hidden />
               <p className="text-sm text-indigo-700 font-medium">Timed game — call it early when time runs out</p>
             </div>
           )}
           {detailsErr && <p className="text-red-600 text-sm flex gap-1"><AlertCircle size={14} className="shrink-0 mt-0.5" />{detailsErr}</p>}
           <button onClick={confirmDetails} className="btn btn-warning btn-md w-full">
-            {detailsOk ? '✅ Details Confirmed' : 'Confirm Details'}
+            {detailsOk ? 'Details Confirmed' : 'Confirm Details'}
           </button>
         </div>
       </Step>
@@ -391,17 +409,17 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
             <div className="flex flex-wrap gap-2">
               {players.map(p => (
                 <div key={p.id} className="relative inline-flex items-center">
-                  <button type="button" onClick={() => togglePlayer(p.name)}
+                  <button type="button" aria-pressed={selected.includes(p.name)} onClick={() => togglePlayer(p.name)}
                     className={`btn btn-sm ${selected.includes(p.name) ? 'btn-primary' : 'btn-ghost'} ${p.isRinger ? 'pr-6' : ''}`}>
                     {p.name}{p.isRinger ? ' ★' : ''}
                   </button>
                   {p.isRinger && (
                     <button
                       type="button"
-                      onClick={() => removeRinger(p.id)}
-                      className="absolute right-1 top-1/2 -translate-y-1/2 text-gray-400 hover:text-red-500"
+                      aria-label={`Remove ${p.name}`} onClick={() => removeRinger(p.id)}
+                      className="remove-ringer"
                     >
-                      <X size={10} />
+                      <X size={16} />
                     </button>
                   )}
                 </div>
@@ -412,19 +430,19 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
 
         {/* Add a ringer */}
         <div className="border-t border-dashed border-gray-200 pt-3 mt-1 mb-3">
-          <p className="text-xs font-semibold text-gray-500 mb-2">⭐ Add a Ringer (one game only)</p>
+          <p className="text-xs font-semibold text-gray-500 mb-2">Add a Ringer (one game only)</p>
           <div className="flex gap-2">
             <input
               className="input flex-1 text-sm"
               placeholder="Ringer name…"
-              value={ringerName}
+              aria-label="Ringer name" value={ringerName}
               onChange={e => setRingerName(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && addRinger()}
             />
             <button
               type="button"
               onClick={() => setRingerType(t => t === 'BBH' ? 'SBH' : 'BBH')}
-              className={`btn btn-sm shrink-0 w-12 ${ringerType === 'BBH' ? 'btn-primary' : 'bg-pink-500 text-white'}`}
+              className={`btn btn-sm shrink-0 w-12 ${ringerType === 'BBH' ? 'btn-primary' : 'btn-success'}`}
             >
               {ringerType}
             </button>
@@ -442,28 +460,28 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
         <p className="text-xs text-gray-500 mb-2">{selected.length} selected</p>
         {playersErr && <p className="text-red-600 text-sm mb-2 flex gap-1"><AlertCircle size={14} className="shrink-0 mt-0.5" />{playersErr}</p>}
         <button onClick={confirmPlayers} disabled={!detailsOk} className="btn btn-warning btn-md w-full">
-          {playersOk ? '✅ Players Locked' : '🔒 Lock Players'}
+          {playersOk ? 'Players Locked' : 'Lock Players'}
         </button>
       </Step>
 
       {/* Step 3 */}
       <Step n={3} done={orderOk} label="Batting Order (must alternate BBH/SBH)">
         {!playersOk
-          ? <p className="text-sm text-gray-400">Lock players first</p>
+          ? <p className="text-sm text-gray-600">Lock players first</p>
           : <>
             <p className="text-xs text-gray-500 mb-3">
-              Drag <GripVertical size={12} className="inline text-gray-400" /> to reorder. Must strictly alternate BBH ↔ SBH.
+              Drag <GripVertical size={12} className="inline text-gray-600" /> to reorder. Must strictly alternate BBH ↔ SBH.
             </p>
             {order.some((name, i) => {
               const prevIdx = (i + order.length - 1) % order.length
               return order.length > 1 && rosterMap[order[prevIdx]] === rosterMap[name]
             }) && (
               <button onClick={autoArrangeOrder} className="btn btn-ghost btn-sm w-full mb-3 border border-gray-200 gap-1">
-                🔀 Auto-arrange alternating
+                <Shuffle size={16} aria-hidden /> Auto-arrange alternating
               </button>
             )}
             <button onClick={optimizeOrder} className="btn btn-ghost btn-sm w-full mb-3 border border-gray-200 gap-1">
-              🧠 Optimize Order
+              <ChartNoAxesColumn size={16} aria-hidden /> Optimize Order
             </button>
             <DndContext
               sensors={sensors}
@@ -486,7 +504,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
             </DndContext>
             {orderErr && <p className="text-red-600 text-sm mb-2 flex gap-1"><AlertCircle size={14} className="shrink-0 mt-0.5" />{orderErr}</p>}
             <button onClick={confirmOrder} className="btn btn-warning btn-md w-full">
-              {orderOk ? '✅ Order Confirmed' : 'Confirm Order'}
+              {orderOk ? 'Order Confirmed' : 'Confirm Order'}
             </button>
           </>
         }
@@ -501,7 +519,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="label text-blue-600">BBH DH</label>
-              <select className="input text-sm" value={dhBBH} onChange={e => setDhBBH(e.target.value)}>
+              <select className="input text-sm" aria-label="BBH DH" value={dhBBH} onChange={e => setDhBBH(e.target.value)}>
                 <option value="">None</option>
                 {order.filter(name => rosterMap[name] === 'BBH').map(name => (
                   <option key={name} value={name}>{name}</option>
@@ -510,7 +528,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
             </div>
             <div>
               <label className="label text-pink-600">SBH DH</label>
-              <select className="input text-sm" value={dhSBH} onChange={e => setDhSBH(e.target.value)}>
+              <select className="input text-sm" aria-label="SBH DH" value={dhSBH} onChange={e => setDhSBH(e.target.value)}>
                 <option value="">None</option>
                 {order.filter(name => rosterMap[name] === 'SBH').map(name => (
                   <option key={name} value={name}>{name}</option>
@@ -529,7 +547,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
       {/* Step 5 (or 4 if no DH step) — Fielding Lineup */}
       <Step n={orderOk && order.length >= 12 ? 5 : 4} done={fieldingOk} label="Fielding Lineup">
         {!orderOk
-          ? <p className="text-sm text-gray-400">Confirm batting order first</p>
+          ? <p className="text-sm text-gray-600">Confirm batting order first</p>
           : <>
             <p className="text-xs text-gray-500 mb-3">
               Assign positions for your fielders. Each player can only hold one position.
@@ -543,6 +561,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
                     <span className="w-8 text-xs font-bold text-gray-500 shrink-0">{pos}</span>
                     <select
                       className="input text-sm py-1 flex-1"
+                      aria-label={pos}
                       value={fieldingLineup[pos] || ''}
                       onChange={e => setPosition(pos, e.target.value)}
                     >
@@ -561,9 +580,9 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
                 )
               })}
             </div>
-            <p className="text-xs text-gray-400 mb-3">{assignedCount} of {POSITIONS.length} positions assigned</p>
+            <p className="text-xs text-gray-600 mb-3">{assignedCount} of {POSITIONS.length} positions assigned</p>
             <button onClick={confirmFielding} className="btn btn-warning btn-md w-full">
-              {fieldingOk ? '✅ Lineup Confirmed' : 'Confirm Fielding Lineup'}
+              {fieldingOk ? 'Lineup Confirmed' : 'Confirm Fielding Lineup'}
             </button>
           </>
         }
@@ -575,7 +594,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
         disabled={!(detailsOk && playersOk && orderOk && fieldingOk)}
         className="btn btn-success btn-xl w-full shadow-lg"
       >
-        🥎 Start Game!
+        <Play size={18} aria-hidden /> Start Game!
       </button>
     </div>
   )
@@ -589,7 +608,7 @@ function SortableOrderItem({ id, index, type, clash }) {
     transform: CSS.Transform.toString(transform),
     transition,
     zIndex: isDragging ? 50 : undefined,
-    touchAction: 'none', // prevents iOS from stealing the touch during drag
+
   }
 
   return (
@@ -608,12 +627,12 @@ function SortableOrderItem({ id, index, type, clash }) {
       <button
         {...attributes}
         {...listeners}
-        className="touch-none text-gray-300 p-1 cursor-grab active:cursor-grabbing shrink-0"
-        tabIndex={-1}
+        className="touch-none text-gray-600 p-1 cursor-grab active:cursor-grabbing shrink-0"
+        aria-label={`Move ${id} in batting order`}
       >
         <GripVertical size={16} />
       </button>
-      <span className="text-gray-400 font-mono text-sm w-5">{index + 1}.</span>
+      <span className="text-gray-600 font-mono text-sm w-5">{index + 1}.</span>
       <span className="flex-1 font-medium text-sm">{id}</span>
       <span className={type === 'BBH' ? 'badge-bbh' : 'badge-sbh'}>{type}</span>
       {clash && <span className="text-red-500 text-xs font-semibold">clash!</span>}

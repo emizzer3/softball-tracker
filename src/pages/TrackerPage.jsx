@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { RotateCcw, RotateCw, Users, MapPin, AlertTriangle, BookOpen, StopCircle, ChevronLeft } from 'lucide-react'
+import { RotateCcw, RotateCw, Users, MapPin, AlertTriangle, BookOpen, StopCircle, ChevronLeft, Trophy, Shield, Crosshair, ArrowUp, ArrowDown } from 'lucide-react'
+import './tracker.css'
 import BaseDiamond from '../components/BaseDiamond'
 import SacRunsModal from '../components/SacRunsModal'
 import RunnerOutModal from '../components/RunnerOutModal'
@@ -223,7 +224,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
     return (
       <div className="max-w-lg mx-auto p-4 text-center">
         <div className="card mb-4">
-          <p className="text-4xl mb-2">🎉</p>
+          <Trophy className="mx-auto mb-2" color="#006754" size={40} />
           <h2 className="text-2xl font-bold mb-1">Game Over!</h2>
           <p className="text-3xl font-bold my-3">{setup.home} {gs.homeScore} – {gs.awayScore} {setup.away}</p>
         </div>
@@ -246,60 +247,121 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
     )
   }
 
-  return (
-    <div className="max-w-lg mx-auto p-3 pb-24">
-
-      {/* Back to home */}
-      {onBack && (
-        <button onClick={onBack} className="btn btn-ghost btn-sm p-1 -ml-1 mb-2 gap-1 text-gray-500">
-          <ChevronLeft size={18} /> Home
+  const onDeck = battingOrder[(gs.batterIndex + 1) % battingOrder.length]
+  const inHole = battingOrder[(gs.batterIndex + 2) % battingOrder.length]
+  const TopOrBottom = gs.half === 'top' ? ArrowUp : ArrowDown
+  const outcomes = (
+    <div className="live-outcomes">
+      {OUTCOMES.map(({code, label, color}) => !isOurBatting && code === 'BB'
+        ? ['BBH', 'SBH'].map(opponentType => (
+          <button key={opponentType} data-tone={color}
+            onClick={() => dispatch({ type: 'outcome', code, opponentType, id: (gs.atBats.at(-1)?.id || 0) + 1 })}>
+            <strong>{opponentType}</strong>
+            <span>Walk to {opponentType === 'BBH' ? '1st' : '2nd'}</span>
+          </button>
+        )) : (
+        <button key={code} onClick={() => applyOutcome(code)} data-tone={color}
+          aria-label={code + ' ' + label}>
+          <strong>{code}</strong>
+          <span>{label}</span>
         </button>
-      )}
+      ))}
+      <button onClick={() => setShowGuide(true)}><BookOpen size={20} />Guide</button>
+    </div>
+  )
 
+  return (
+    <div className="live-game">
+      <header className="live-tools">
+        {onBack && <button onClick={onBack}><ChevronLeft size={18} />Home</button>}
+        <button onClick={undo} disabled={!history.length}><RotateCcw size={16} />Undo</button>
+        <button onClick={redo} disabled={!redoStack.length}><RotateCw size={16} />Redo</button>
+      </header>
+      <section className="live-board" aria-label="Scoreboard" aria-live="polite">
+        <div className="live-strip">
+          {isOurBatting ? <Crosshair size={16} /> : <Shield size={16} />}
+          {isOurBatting ? 'Batting' : 'Fielding'}
+          <span><TopOrBottom size={15} />{gs.half} {gs.inning}{setup.timed ? ' · Timed' : ' of ' + setup.innings}</span>
+        </div>
+        <div className="live-scores">
+          <div><small>Away</small><b>{setup.away}</b><span className="text-4xl font-black">{gs.awayScore}</span></div>
+          <div className="live-outs">
+            <small>{gs.outs} {gs.outs === 1 ? 'out' : 'outs'}</small>
+            <div aria-hidden="true">{[0,1,2].map(i => <i key={i} data-filled={gs.outs > i} />)}</div>
+          </div>
+          <div><small>Home</small><b>{setup.home}</b><span className="text-4xl font-black">{gs.homeScore}</span></div>
+        </div>
+      </section>
       {orderError && <p role="alert" className="p-3 text-red-800">
         Scoring paused. {orderError}. Use Substitution to correct the lineup.
       </p>}
       <fieldset disabled={!!orderError} className="min-w-0">
-      {/* Mode banner — makes it unmistakably clear who is batting */}
-      <div className={`rounded-lg p-2 mb-3 text-center border ${
-        isOurBatting
-          ? 'bg-green-50 border-green-200'
-          : 'bg-orange-100 border-orange-400'
-      }`}>
-        {isOurBatting ? (
-          <p className="font-bold text-green-800 text-sm">⚾ {gs.half === 'top' ? setup.away : setup.home} batting</p>
-        ) : (
+        <div className="live-plate">
+          <div>
+            <small>{isOurBatting ? 'Now batting' : 'Opponent batting'}</small>
+            <h2>{displayBatter} {isOurBatting && <em>{batterType} {batterPosition}</em>}</h2>
+          </div>
+          {isOurBatting && <div>
+            <small>On deck</small><b>{onDeck}</b>
+            <p>Then {inHole}</p>
+          </div>}
+        </div>
+        <div className="live-runners">
+          <div>
+            <BaseDiamond bases={gs.bases} onToggle={toggleBase} />
+            <p>Tap bases to adjust</p>
+          </div>
+          {isOurBatting ? (
+            <div className="live-count">
+              <button onClick={() => addCount('ball')} aria-label="+Ball"><b>{gs.balls}</b>+Ball</button>
+              <button onClick={() => addCount('strike')} aria-label="+Strike"><b>{gs.strikes}</b>+Strike</button>
+              <button onClick={recordOurRun}>+1 Run</button>
+              <button onClick={() => { setRunnerOutMode('batting'); setShowRunnerOut(true) }}>Runner Out</button>
+            </div>
+          ) : (
+            <div className="live-field">
+              <button onClick={recordOpponentOut}><b>OUT</b><span>K · G · F · SAC</span></button>
+              <button onClick={recordOpponentRun}><b>RUN</b><span>+1 opponent</span></button>
+            </div>
+          )}
+        </div>
+        {isOurBatting ? outcomes : (
           <>
-            <p className="font-black text-orange-900">🛡️ FIELDING — {gs.half === 'top' ? setup.away : setup.home} batting</p>
-            <p className="text-xs text-orange-700 mt-0.5">Tap OUT or RUN below to track their half-inning</p>
+            <button className="live-runner-out" onClick={() => { setRunnerOutMode('fielding'); setShowRunnerOut(true) }}>
+              Runner Out
+            </button>
+            <details className="live-detail">
+              <summary>Track opponent at-bats in detail</summary>
+              {outcomes}
+            </details>
+            <details className="live-detail">
+              <summary>Record a fielding error</summary>
+              <div className="live-errors">
+                {battingOrder.map(name => (
+                  <button key={name} onClick={() => addError(name)}>{setup.playerPositions?.[name]} {name}</button>
+                ))}
+              </div>
+            </details>
           </>
         )}
+      </fieldset>
+      <div className="live-manage">
+        <button onClick={() => setShowFielding(true)}><MapPin size={16} />Positions</button>
+        <button onClick={() => setShowSub(true)}><Users size={16} />Substitution</button>
       </div>
+      {lastAction && (
+        <LastPlayCard
+          action={lastAction}
+          atBats={gs.atBats}
+          playLog={gs.playLog}
+          onUndo={undo}
+          onEditRbi={isOurBatting ? updateLastAtBatRbi : null}
+        />
+      )}
 
-      {/* Score bar */}
-      <div className="card mb-3 p-3">
-        <div className="flex justify-between items-center text-sm font-semibold text-gray-500 mb-1">
-          <span className={gs.half === 'top' ? (isOurBatting ? 'text-green-700 font-bold' : 'text-orange-600 font-bold') : ''}>{setup.away}</span>
-          <span className="text-xs">
-            Inning {gs.inning} {gs.half === 'top' ? '▲' : '▼'}
-            {setup.timed
-              ? <span className="ml-1 bg-indigo-100 text-indigo-700 font-bold px-1.5 py-0.5 rounded text-xs">⏱ TIMED</span>
-              : ` of ${setup.innings}`}
-          </span>
-          <span className={gs.half === 'bottom' ? (isOurBatting ? 'text-green-700 font-bold' : 'text-orange-600 font-bold') : ''}>{setup.home}</span>
-        </div>
-        <div className="flex justify-between items-center">
-          <span className="text-4xl font-black">{gs.awayScore}</span>
-          <div className="flex gap-3 justify-center text-xs font-bold text-gray-600">
-            <span className={`px-2 py-0.5 rounded ${gs.outs >= 1 ? 'bg-red-500 text-white' : 'bg-gray-200'}`}>OUT</span>
-            <span className={`px-2 py-0.5 rounded ${gs.outs >= 2 ? 'bg-red-500 text-white' : 'bg-gray-200'}`}>OUT</span>
-            <span className={`px-2 py-0.5 rounded ${gs.outs >= 3 ? 'bg-red-500 text-white' : 'bg-gray-200'}`}>OUT</span>
-          </div>
-          <span className="text-4xl font-black">{gs.homeScore}</span>
-        </div>
-
-        {/* Line score — runs per inning so far, plus running total */}
-        <div className="mt-2 pt-2 border-t border-gray-100 overflow-x-auto">
+      <details className="live-detail">
+        <summary>Score by inning</summary>
+        <div className="overflow-x-auto pb-3">
           <table className="w-full text-[11px] text-center border-collapse">
             <thead>
               <tr className="text-gray-400">
@@ -328,262 +390,8 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
             </tbody>
           </table>
         </div>
-      </div>
-
-      {/* Diamond + count */}
-      <div className="card mb-3 p-4">
-        <div className="flex items-center gap-4 justify-center">
-          <BaseDiamond bases={gs.bases} size={120} onToggle={toggleBase} />
-        {isOurBatting ? (
-          <div className="space-y-2">
-            <div>
-              <p className="text-xs text-gray-500 font-semibold">BALLS</p>
-              <div className="flex gap-1">
-                {[0,1,2,3].map(i => (
-                  <div key={i} className={`w-5 h-5 rounded-full border-2 ${i < gs.balls ? 'bg-green-500 border-green-600' : 'border-gray-300'}`} />
-                ))}
-              </div>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500 font-semibold">STRIKES</p>
-              <div className="flex gap-1">
-                {[0,1,2].map(i => (
-                  <div key={i} className={`w-5 h-5 rounded-full border-2 ${i < gs.strikes ? 'bg-red-500 border-red-600' : 'border-gray-300'}`} />
-                ))}
-              </div>
-            </div>
-            <div className="text-center">
-              <button onClick={() => addCount('ball')} className="btn btn-ghost btn-sm me-1">+Ball</button>
-              <button onClick={() => addCount('strike')} className="btn btn-ghost btn-sm">+Strike</button>
-            </div>
-            <button
-              onClick={recordOurRun}
-              className="btn btn-sm bg-amber-500 hover:bg-amber-600 text-white w-full gap-1 mt-1"
-              title="Add a run if a runner scored that the default advancement missed"
-            >
-              <span>🏃</span> +1 Run
-            </button>
-            <button
-              onClick={() => { setRunnerOutMode('batting'); setShowRunnerOut(true) }}
-              className="btn btn-sm bg-red-100 hover:bg-red-200 text-red-700 border border-red-300 w-full gap-1 mt-1"
-              title="Record a baserunning out (caught stealing, picked off) without ending this at-bat"
-            >
-              <span>⚡</span> Runner Out
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-1.5">
-            <p className="text-xs text-gray-500 font-semibold text-center mb-2">RUNNERS ON BASE</p>
-            {['1st', '2nd', '3rd'].map((label, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => toggleBase(i)}
-                className={`btn btn-sm w-full ${gs.bases[i] ? 'btn-warning' : 'btn-ghost'}`}
-              >
-                {gs.bases[i] ? '🟡' : '○'} {label}
-              </button>
-            ))}
-          </div>
-        )}
-        </div>
-        <p className="text-[11px] text-gray-400 text-center mt-2">Tap a base to manually add/remove a runner</p>
-      </div>
-
-      {/* ── FIELDING HALF (opponents batting) ───────────────────── */}
-      {!isOurBatting && (
-        <div className="card mb-3">
-          <div className="grid grid-cols-2 gap-3 mb-2">
-            <button
-              onClick={recordOpponentOut}
-              className="btn btn-danger btn-md flex flex-col items-center gap-1 py-5"
-            >
-              <span className="text-3xl">✋</span>
-              <span className="font-black text-lg">OUT</span>
-              <span className="text-xs opacity-80">K · G · F · SAC</span>
-            </button>
-            <button
-              onClick={recordOpponentRun}
-              className="btn btn-warning btn-md flex flex-col items-center gap-1 py-5"
-            >
-              <span className="text-3xl">🏃</span>
-              <span className="font-black text-lg">RUN</span>
-              <span className="text-xs opacity-80">+1 for {gs.half === 'top' ? setup.away : setup.home}</span>
-            </button>
-          </div>
-          <p className="text-xs text-gray-400 text-center">3 outs ends the half-inning · use outcome buttons below for detail</p>
-          <div className="flex items-center gap-2 my-2">
-            <div className="flex-1 h-px bg-gray-200" />
-            <span className="text-[10px] text-gray-400 uppercase tracking-wide">or runner out — batter stays up</span>
-            <div className="flex-1 h-px bg-gray-200" />
-          </div>
-          <button
-            onClick={() => { setRunnerOutMode('fielding'); setShowRunnerOut(true) }}
-            className="btn btn-sm w-full flex items-center justify-center gap-2 bg-violet-50 border border-violet-300 text-violet-700 hover:bg-violet-100"
-          >
-            <span className="text-base">⚡</span>
-            <div className="text-left">
-              <div className="font-semibold text-sm">CS / Picked Off</div>
-              <div className="text-[10px] opacity-70">caught stealing or pickoff · records fielder PO</div>
-            </div>
-          </button>
-        </div>
-      )}
-
-      {/* ── BATTING HALF (our team batting) ─────────────────────── */}
-      {isOurBatting && (
-        <>
-          {/* Current batter + on-deck */}
-          {(() => {
-            const onDeck = battingOrder[(gs.batterIndex + 1) % battingOrder.length]
-            const inHole = battingOrder[(gs.batterIndex + 2) % battingOrder.length]
-            const onDeckType = playerTypes[onDeck]
-            const inHoleType = playerTypes[inHole]
-            return (
-              <div className="card mb-3 text-center">
-                <p className="text-xs text-gray-500 font-semibold uppercase tracking-wide">Now Batting</p>
-                <p className="text-2xl font-black">{batter}</p>
-                <div className="flex items-center justify-center gap-2 mt-1">
-                  <span className={`text-sm font-semibold ${batterType === 'BBH' ? 'text-blue-600' : 'text-amber-600'}`}>
-                    {batterType}
-                  </span>
-                  {batterPosition && (
-                    <span className="bg-gray-100 text-gray-700 text-xs font-bold px-2 py-0.5 rounded">
-                      {batterPosition}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-gray-400 mt-1">#{(gs.batterIndex % battingOrder.length) + 1} in order</p>
-
-                {/* Up next — on deck + in the hole, dimmed */}
-                <div className="flex justify-center gap-4 mt-3 pt-3 border-t border-gray-100">
-                  <div className="text-left">
-                    <p className="text-[10px] text-gray-400 font-semibold uppercase tracking-wide">On Deck</p>
-                    <p className="text-sm font-semibold text-gray-500">{onDeck}</p>
-                    <span className={`text-[10px] font-semibold ${onDeckType === 'BBH' ? 'text-blue-400' : 'text-amber-400'}`}>{onDeckType}</span>
-                  </div>
-                  <div className="text-left border-l border-gray-100 pl-4">
-                    <p className="text-[10px] text-gray-400 font-semibold uppercase tracking-wide">In the Hole</p>
-                    <p className="text-sm font-semibold text-gray-400">{inHole}</p>
-                    <span className={`text-[10px] font-semibold ${inHoleType === 'BBH' ? 'text-blue-300' : 'text-amber-300'}`}>{inHoleType}</span>
-                  </div>
-                </div>
-              </div>
-            )
-          })()}
-
-          {/* Outcome buttons + guide link */}
-          <div className="mb-1 flex items-center justify-between">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">At-Bat Outcome</p>
-            <button onClick={() => setShowGuide(true)} className="btn btn-ghost btn-sm text-xs gap-1 text-blue-500 py-0.5">
-              <BookOpen size={12} /> What do these mean?
-            </button>
-          </div>
-          <div className="grid grid-cols-3 gap-2 mb-3">
-            {OUTCOMES.map(o => (
-              <button key={o.code} onClick={() => applyOutcome(o.code)}
-                className={`btn ${o.color} btn-md`}>
-                <span className="font-black mr-1">{o.code}</span>
-                <span className="text-xs">{o.label}</span>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
-      {/* Outcome buttons also available during fielding for detailed tracking */}
-      {!isOurBatting && (
-        <details className="mb-3">
-          <summary className="text-xs text-gray-400 cursor-pointer select-none px-1">
-            ▶ Track opponent at-bats in detail (optional)
-          </summary>
-          <div className="grid grid-cols-3 gap-2 mt-2">
-            {OUTCOMES.map(o => (
-              <button key={o.code} onClick={() => applyOutcome(o.code)}
-                className={`btn ${o.color} btn-md`}>
-                <span className="font-black mr-1">{o.code}</span>
-                <span className="text-xs">{o.label}</span>
-              </button>
-            ))}
-          </div>
-        </details>
-      )}
-
-      </fieldset>
-
-      {/* Secondary actions */}
-      <div className="grid grid-cols-2 gap-2 mb-3">
-        <button onClick={() => setShowFielding(true)} className="btn btn-ghost btn-sm gap-1">
-          <MapPin size={14} /> Positions
-        </button>
-        <button onClick={() => setShowSub(true)} className="btn btn-ghost btn-sm gap-1">
-          <Users size={14} /> Substitution
-        </button>
-      </div>
-
-      {/* Call game early */}
-      <div className="mb-3">
-        <button onClick={callGameEarly} className="btn btn-ghost btn-sm w-full gap-1 text-red-500 border border-red-200">
-          <StopCircle size={14} /> Call Game Early
-        </button>
-      </div>
-
-      {/* Undo/Redo toolbar — visible whenever there's something to undo or redo */}
-      {(history.length > 0 || redoStack.length > 0) && (
-        <div className="flex gap-2 mb-3">
-          <button
-            onClick={undo}
-            disabled={history.length === 0}
-            className="btn btn-ghost btn-sm flex-1 gap-1 border border-gray-200 disabled:opacity-40"
-          >
-            <RotateCcw size={14} /> Undo {history.length > 1 ? `(${history.length})` : ''}
-          </button>
-          <button
-            onClick={redo}
-            disabled={redoStack.length === 0}
-            className="btn btn-ghost btn-sm flex-1 gap-1 border border-gray-200 disabled:opacity-40"
-          >
-            <RotateCw size={14} /> Redo {redoStack.length > 1 ? `(${redoStack.length})` : ''}
-          </button>
-        </div>
-      )}
-
-      {lastAction && (
-        <LastPlayCard
-          action={lastAction}
-          atBats={gs.atBats}
-          playLog={gs.playLog}
-          onUndo={undo}
-          onEditRbi={isOurBatting ? updateLastAtBatRbi : null}
-        />
-      )}
-
-      {/* Error logging — only meaningful when WE are fielding */}
-      {!isOurBatting && (
-        <div className="card mb-3 p-3 border-2 border-amber-200 bg-amber-50">
-          <p className="text-sm font-bold text-amber-800 mb-1 flex items-center gap-1">
-            <AlertTriangle size={14} /> Did one of our fielders mess up?
-          </p>
-          <p className="text-xs text-amber-700 mb-2">
-            Tap the fielder who made the error. This adds a fielding error (E) to their stats — use it independently of the OUT/RUN buttons above.
-          </p>
-          <div className="grid grid-cols-3 gap-1">
-            {battingOrder.map(name => {
-              const pos = setup.playerPositions?.[name] || '—'
-              return (
-                <button
-                  key={name}
-                  onClick={() => addError(name)}
-                  className="btn btn-sm bg-white border border-amber-300 hover:bg-amber-100 active:bg-amber-200 text-amber-900 flex flex-col h-auto py-1.5 gap-0"
-                >
-                  <span className="text-xs font-black leading-tight">{pos}</span>
-                  <span className="text-xs leading-tight">{name.split(' ')[0]}</span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
+      </details>
+      <button onClick={callGameEarly} className="live-end"><StopCircle size={16} />Call Game Early</button>
 
       {/* Putout modal — shown after G or F */}
       {showPutout && (
@@ -617,7 +425,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
         />
       )}
 
-      {/* Runner-out modal (caught stealing / picked off) */}
+      {/* Runner-out modal */}
       {showRunnerOut && (
         <RunnerOutModal
           mode={runnerOutMode}

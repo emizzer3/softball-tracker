@@ -1,3 +1,4 @@
+import FieldSurface from '../components/FieldSurface'
 import { Printer, Home, Share2 } from 'lucide-react'
 import { useState } from 'react'
 
@@ -9,39 +10,13 @@ const SPRAY_COLORS = {
   'F':  '#ef4444', 'G':  '#dc2626', 'SAC': '#f97316',
   'E':  '#f59e0b', 'FC': '#d97706',
 }
-const FW = 280, FH = 260
-const FH_PT = [140, 250]
-const F1B = [210, 180], F2B = [140, 151], F3B = [70, 180]
-const FLF = [9, 119], FRF = [271, 119]
 
 function SprayChart({ atBats, highlightBatter }) {
   const dots = atBats.filter(ab => ab.hitLocation)
   return (
-    <svg viewBox={`0 0 ${FW} ${FH}`} className="w-full">
-      {/* Outfield grass */}
-      <path d={`M ${FH_PT[0]},${FH_PT[1]} L ${FLF[0]},${FLF[1]} A 185,185 0 0,1 ${FRF[0]},${FRF[1]} Z`} fill="#86efac" opacity="0.35" />
-      {/* Infield dirt */}
-      <circle cx={140} cy={200} r={73} fill="#d4a264" opacity="0.3" />
-      {/* Foul lines */}
-      <line x1={FH_PT[0]} y1={FH_PT[1]} x2={FLF[0]} y2={FLF[1]} stroke="#94a3b8" strokeWidth={1.5} strokeDasharray="5 3" />
-      <line x1={FH_PT[0]} y1={FH_PT[1]} x2={FRF[0]} y2={FRF[1]} stroke="#94a3b8" strokeWidth={1.5} strokeDasharray="5 3" />
-      {/* Outfield arc */}
-      <path d={`M ${FLF[0]},${FLF[1]} A 185,185 0 0,1 ${FRF[0]},${FRF[1]}`} fill="none" stroke="#94a3b8" strokeWidth={1.5} />
-      {/* Base paths */}
-      <line x1={FH_PT[0]} y1={FH_PT[1]} x2={F1B[0]} y2={F1B[1]} stroke="#475569" strokeWidth={1.5} />
-      <line x1={F1B[0]} y1={F1B[1]} x2={F2B[0]} y2={F2B[1]} stroke="#475569" strokeWidth={1.5} />
-      <line x1={F2B[0]} y1={F2B[1]} x2={F3B[0]} y2={F3B[1]} stroke="#475569" strokeWidth={1.5} />
-      <line x1={F3B[0]} y1={F3B[1]} x2={FH_PT[0]} y2={FH_PT[1]} stroke="#475569" strokeWidth={1.5} />
-      {/* Pitcher's mound */}
-      <circle cx={140} cy={200} r={9} fill="#c9a87c" stroke="#a07840" strokeWidth={1} />
-      {/* Bases */}
-      {[F1B, F2B, F3B].map(([bx, by], i) => (
-        <rect key={i} x={bx-6} y={by-6} width={12} height={12} transform={`rotate(45,${bx},${by})`} fill="white" stroke="#475569" strokeWidth={1.5} />
-      ))}
-      {/* Home plate */}
-      <polygon points={`${FH_PT[0]},${FH_PT[1]-9} ${FH_PT[0]-8},${FH_PT[1]-3} ${FH_PT[0]-6},${FH_PT[1]+7} ${FH_PT[0]+6},${FH_PT[1]+7} ${FH_PT[0]+8},${FH_PT[1]-3}`} fill="#64748b" />
-      {/* Hit dots */}
-      {dots.map(ab => {
+    <svg viewBox="0 0 280 260" className="w-full">
+        <FieldSurface />
+        {dots.map(ab => {
         const dimmed = highlightBatter && ab.batter !== highlightBatter
         return (
           <g key={ab.id} opacity={dimmed ? 0.2 : 0.85}>

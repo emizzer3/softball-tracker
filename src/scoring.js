@@ -3,7 +3,7 @@ import { validateOrder } from './battingOrder'
 const BASES_ON_OUTCOME = {
   '1B': 1, '2B': 2, '3B': 3, 'HR': 4, 'E': 1, 'FC': 1,
   // SAC handled separately — user picks how many runners tagged up and scored
-  // BB handled separately — co-ed rule: BBH walks to 2B, SBH walks to 1B
+  // BB handled separately — co-ed rule: BBH walks to 1B, SBH walks to 2B
 }
 
 function initState(setup) {
@@ -76,7 +76,7 @@ function scoreOutcome({ setup, battingOrder, gameState: gs }, action, types) {
   const isOurBatting = (setup.weAreHome !== false) === (gs.half === 'bottom')
   const batter = battingOrder[gs.batterIndex % battingOrder.length]
   const displayBatter = isOurBatting ? batter : gs.half === 'top' ? setup.away : setup.home
-  const batterType = types[batter]
+  const batterType = isOurBatting ? types[batter] : action.opponentType
   const by = BASES_ON_OUTCOME[code] || 0
   const isOut = ['K','F','G','SAC','FC'].includes(code)
   const scoringTeam = gs.half === 'top' ? 'away' : 'home'
@@ -101,8 +101,8 @@ function scoreOutcome({ setup, battingOrder, gameState: gs }, action, types) {
     }
   } else if (code === 'BB') {
     // Walk: only forced runners advance (chain from 1B). Co-ed rule:
-    // BBH walks to 2B, SBH walks to 1B.
-    const walkBases = isOurBatting && batterType === 'BBH' ? 2 : 1
+    // BBH walks to 1B, SBH walks to 2B.
+    const walkBases = batterType === 'SBH' ? 2 : 1
 
     // Step 1: standard walk to 1B with chain force
     let chainEnd = 0
@@ -113,7 +113,7 @@ function scoreOutcome({ setup, battingOrder, gameState: gs }, action, types) {
       newBases[chainEnd] = true
     }
 
-    // Step 2: BBH walk — batter advances from 1B to 2B with chain force
+    // Step 2: SBH walk — batter advances from 1B to 2B with chain force
     if (walkBases >= 2) {
       let chainEnd2 = 1
       while (chainEnd2 < 3 && newBases[chainEnd2]) chainEnd2++
