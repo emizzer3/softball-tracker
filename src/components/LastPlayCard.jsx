@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { RotateCcw, ChevronDown, ChevronUp } from 'lucide-react'
+import { canIncreaseRbi } from '../scoring'
 
 // Outcome colour map for the last-play card
 const OUTCOME_META = {
@@ -46,11 +47,13 @@ export default function LastPlayCard({ action, atBats, playLog, onUndo, onEditRb
                   <>
                     <button
                       onClick={() => onEditRbi(-1)}
+                      disabled={action.rbi <= (action.code === 'HR' ? 1 : 0)}
                       className="text-amber-500 hover:text-amber-800 font-black leading-none px-0.5"
                       title="Decrease RBI"
                     >−</button>
                     <button
                       onClick={() => onEditRbi(+1)}
+                      disabled={!canIncreaseRbi({ outcome: action.code, rbi: action.rbi })}
                       className="text-amber-500 hover:text-amber-800 font-black leading-none px-0.5"
                       title="Increase RBI"
                     >+</button>

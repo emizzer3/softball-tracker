@@ -11,11 +11,12 @@ import LastPlayCard from '../components/LastPlayCard'
 import OutcomeGuideSheet from '../components/OutcomeGuideSheet'
 import FieldingModal from '../components/FieldingModal'
 import HitLocationModal from '../components/HitLocationModal'
-import { restoreGame, score } from '../scoring'
+import { canScoreOutcome, restoreGame, score, walkBaseFor } from '../scoring'
 import { validateOrder } from '../battingOrder'
 import { setActiveGame, getRoster } from '../storage'
 
 const POSITIONS = ['P','C','1B','2B','3B','SS','LF','LC','RC','RF','EF']
+const walkLabel = type => walkBaseFor(type) === 2 ? 'Walk to 2nd' : 'Walk to 1st'
 
 const OUTCOMES = [
   { code: '1B', label: 'Single',            color: 'btn-success', hit: true },
@@ -47,13 +48,13 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
   const [pendingHitLoc, setPendingHitLoc] = useState(null)
   const [showSacRuns, setShowSacRuns] = useState(false)
   const [pendingSacLoc, setPendingSacLoc] = useState(null)
-  const [pendingSacRuns, setPendingSacRuns] = useState(0)
   const [runnerEdit, setRunnerEdit] = useState(null)
   const [showRunnerOut, setShowRunnerOut] = useState(false)
 
   // weAreHome defaults true for any games saved before this field existed
   const weAreHome = setup.weAreHome !== false
   const isOurBatting = weAreHome ? gs.half === 'bottom' : gs.half === 'top'
+  const hasRunner = gs.bases.some(Boolean)
 
   const batter = battingOrder[gs.batterIndex % battingOrder.length]
   const batterPosition = setup.playerPositions?.[batter]
@@ -91,6 +92,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
   }
 
   function applyOutcome(code) {
+    if (!canScoreOutcome(gs, code)) return
     if (isOurBatting && BALL_IN_PLAY.includes(code)) {
       // Show hit location first, then proceed to putout modal (G/F) or finish
       setPendingHitCode(code)
@@ -110,7 +112,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
       setShowPutout(true)
     } else if (code === 'SAC' && !isOurBatting) {
       // Need to capture who caught the fly ball for PO credit.
-      // Opponent runs scored separately via recordOpponentRun, so pendingSacRuns stays 0.
+      // Opponent runs are recorded separately via recordOpponentRun.
       setPendingOutCode('SAC')
       setShowPutout(true)
     } else {
@@ -129,7 +131,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
       // Still need fielder attribution after location — only when we're fielding
       setPendingOutCode(code)
       setShowPutout(true)
-    } else if ((code === 'G' || code === 'FC') && isOurBatting && gs.bases.some(Boolean)) {
+    } else if ((code === 'G' || code === 'FC') && isOurBatting && hasRunner) {
       // We're batting and there's at least one runner — could be a double play.
       // Show the putout modal but it'll hide the fielder grid (we don't track them).
       setPendingOutCode(code)
@@ -146,20 +148,19 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
 
   function confirmSacRuns(n) {
     setShowSacRuns(false)
-    finishOutcome('SAC', [], pendingSacLoc, n)
+    finishOutcome(n === 0 ? 'F' : 'SAC', [], pendingSacLoc, n)
     setPendingSacLoc(null)
   }
 
   function completePutout(fielder, assister, doublePlay = false, triplePlay = false, fielder2 = null, assister2 = null) {
-    // SAC fly when fielding: run count was captured before PutoutModal was shown
+    // Record the catch here. The scorer enters opponent runs separately.
     if (pendingOutCode === 'SAC') {
       const extraLog = fielder
         ? [{ type: 'putout', fielder, assister: assister || null, inning: gs.inning, half: gs.half, outCode: 'SAC', batter: displayBatter }]
         : []
-      finishOutcome('SAC', extraLog, pendingSacLoc, pendingSacRuns, false, false)
+      finishOutcome('SAC', extraLog)
       setPendingOutCode(null)
       setPendingSacLoc(null)
-      setPendingSacRuns(0)
       setShowPutout(false)
       return
     }
@@ -187,10 +188,10 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
 
   const addError = fielder => dispatch({ type: 'error', fielder })
   const recordOpponentOut = () => dispatch({ type: 'out' })
-  const recordOpponentRun = () => dispatch({ type: 'run' })
+  const recordOpponentRun = () => hasRunner ? setRunnerEdit({ type: 'run' }) : dispatch({ type: 'run' })
   const recordOurRun = () => setRunnerEdit({ type: 'run' })
   const recordBattingRunnerOut = () => setRunnerEdit({ type: 'runnerOut' })
-  const recordFieldingRunnerOut = (fielder, assister) => dispatch({ type: 'runnerOut', fielder, assister })
+  const recordFieldingRunnerOut = (fielder, assister, runner) => dispatch({ type: 'runnerOut', fielder, assister, ...runner })
   const latest = gs.atBats.at(-1)
   function updateLastAtBatRbi(delta) {
     const action = { type: 'rbi', delta }
@@ -266,18 +267,21 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
       {OUTCOMES.map(({code, label, color}) => !isOurBatting && code === 'BB'
         ? ['BBH', 'SBH'].map(opponentType => (
           <button key={opponentType} data-tone={color}
+            aria-label={opponentType + ' ' + walkLabel(opponentType)}
             onClick={() => dispatch({ type: 'outcome', code, opponentType, id: (gs.atBats.at(-1)?.id || 0) + 1 })}>
             <strong>{opponentType}</strong>
-            <span>Walk to {opponentType === 'BBH' ? '1st' : '2nd'}</span>
+            <span>{walkLabel(opponentType)}</span>
           </button>
         )) : (
         <button key={code} onClick={() => applyOutcome(code)} data-tone={color}
-          aria-label={code + ' ' + label}>
+          disabled={!canScoreOutcome(gs, code)} aria-label={code + ' ' + (code === 'BB' ? walkLabel(batterType) : label)}>
           <strong>{code}</strong>
-          <span>{label}</span>
+          <span>{code === 'BB' ? walkLabel(batterType) : label}</span>
         </button>
       ))}
       <button onClick={() => setShowGuide(true)}><BookOpen size={20} />Guide</button>
+      {!hasRunner && <p>Fielder’s Choice and Sac Fly require a runner on base.</p>}
+      {hasRunner && gs.outs === 2 && <p>Sac Fly requires fewer than two outs.</p>}
     </div>
   )
 
@@ -320,7 +324,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
         <div className="live-runners">
           <div>
             <BaseDiamond bases={gs.bases} onToggle={toggleBase} />
-            <p>{isOurBatting && gs.bases.some(Boolean)
+            <p>{isOurBatting && hasRunner
               ? gs.bases.map((on,i) => on && ((i+1) + ' ' + (gs.runners?.[i]?.split(' ')[0] || '?'))).filter(Boolean).join(' · ')
               : 'Tap bases to adjust'}</p>
           </div>
@@ -333,7 +337,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
             </div>
           ) : (
             <div className="live-field">
-              <button onClick={recordOpponentOut}><b>OUT</b><span>K · G · F · SAC</span></button>
+            <button onClick={recordOpponentOut}><b>OUT</b><span>K · G · F{canScoreOutcome(gs, 'SAC') && ' · SAC'}</span></button>
               <button onClick={recordOpponentRun}><b>RUN</b><span>+1 opponent</span></button>
             </div>
           )}
@@ -414,9 +418,10 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
           battingOrder={battingOrder}
           playerPositions={setup.playerPositions}
           bases={gs.bases}
+          outs={gs.outs}
           hideFielders={isOurBatting}
           onConfirm={completePutout}
-          onSkip={() => completePutout(null, null, false)}
+          onSkip={(doublePlay, triplePlay) => completePutout(null, null, doublePlay, triplePlay)}
         />
       )}
 
@@ -439,7 +444,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
         />
       )}
 
-      {runnerEdit && <RunnerSheet action={runnerEdit} state={gs} order={battingOrder}
+      {runnerEdit && <RunnerSheet action={runnerEdit} state={gs} order={isOurBatting ? battingOrder : []}
         onClose={() => setRunnerEdit(null)}
         onPick={choice => {
           if (dispatch({ ...runnerEdit, ...choice })) setRunnerEdit(null)
@@ -450,9 +455,9 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
           mode="fielding"
           battingOrder={battingOrder}
           playerPositions={setup.playerPositions}
-          onConfirm={(fielder, assister) => {
-            setShowRunnerOut(false)
-            recordFieldingRunnerOut(fielder, assister)
+          bases={gs.bases}
+          onConfirm={(fielder, assister, runner) => {
+            if (recordFieldingRunnerOut(fielder, assister, runner)) setShowRunnerOut(false)
           }}
           onCancel={() => setShowRunnerOut(false)}
         />

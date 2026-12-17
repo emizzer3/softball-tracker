@@ -32,7 +32,7 @@ export default function SacRunsModal({ batter, bases, onConfirm }) {
               } disabled:opacity-30 disabled:bg-gray-100`}
             >
               <span className="text-2xl font-black leading-tight">{n}</span>
-              <span className="text-xs leading-tight">{n === 1 ? 'run' : 'runs'}</span>
+              <span className="text-xs leading-tight">{n === 0 ? 'Log flyout' : n === 1 ? 'run' : 'runs'}</span>
             </button>
           ))}
         </div>

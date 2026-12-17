@@ -5,14 +5,14 @@ const OUTCOME_GUIDE = [
   { code: '1B',  label: 'Single',           desc: 'Hit the ball and safely reached 1st base.' },
   { code: '2B',  label: 'Double',           desc: 'Hit the ball and safely reached 2nd base.' },
   { code: '3B',  label: 'Triple',           desc: 'Hit the ball and safely reached 3rd base.' },
-  { code: 'HR',  label: 'Home Run',         desc: 'Hit over/to the fence — batter runs all bases and scores.' },
-  { code: 'BB',  label: 'Walk',             desc: 'Four balls. BBH advances to first base and SBH advances directly to second base. A walk does not count as an at-bat.' },
+  { code: 'HR',  label: 'Home Run',         desc: 'A fair hit that lets the batter score, including an inside-the-park home run. If marking a location, tap on or inside the foul lines.' },
+  { code: 'BB',  label: 'Walk',             desc: 'Four balls. BBH advances directly to second base. SBH advances to first base. A walk does not count as an at-bat.' },
   { code: 'K',   label: 'Strikeout',        desc: '3 strikes and the batter is out. Catcher auto-gets the putout (PO).' },
   { code: 'F',   label: 'Flyout',           desc: 'Batter hit the ball in the air and a fielder caught it before it bounced.' },
   { code: 'G',   label: 'Groundout',        desc: 'Batter hit a ground ball and was thrown out at first (or another base).' },
   { code: 'E',   label: 'On Error',         desc: 'Batter reached base because a fielder made a mistake. Doesn\'t count as a hit.' },
   { code: 'FC',  label: "Fielder's Choice", desc: 'Batter reached safely, but the fielder chose to put out a different runner instead.' },
-  { code: 'SAC', label: 'Sacrifice Fly',    desc: 'Batter hits a fly ball and is caught (out), but a runner tags up and scores. Doesn\'t count as an at-bat.' },
+  { code: 'SAC', label: 'Sacrifice Fly',    desc: 'With fewer than two outs, a runner tags up and scores on a caught fly ball. No at-bat is charged.' },
 ]
 
 export default function OutcomeGuideSheet({ onClose }) {

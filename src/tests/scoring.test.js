@@ -14,7 +14,7 @@ const reload = game => restoreGame(setup, JSON.parse(JSON.stringify(game)))
 
 it('scores a full game, reverses the final out after reload and redoes it', () => {
   let game = play(start, 'BB')
-  expect(game.gameState.bases).toEqual([true, false, false])
+  expect(game.gameState.bases).toEqual([false, true, false])
   game = play(game, 'HR')
   expect(game.gameState.awayScore).toBe(2)
   for (let i = 0; i < 3; i++) game = play(game, 'K')
@@ -33,7 +33,7 @@ it('undoes all edits without changing the previous inning scores or fielding log
   const edits = [
     { type: 'rbi', delta: 1 }, { type: 'base', index: 1 },
     { type: 'fielding', key: '1-top', assignments: { C: 'B' } },
-    { type: 'runnerOut', fielder: 'A' }, { type: 'error', fielder: 'B' },
+    { type: 'runnerOut', index: 1, fielder: 'A' }, { type: 'error', fielder: 'B' },
     { type: 'end' },
   ]
   const edited = edits.reduce((active, action) => score(active, action), game)
@@ -51,19 +51,21 @@ it('accepts v1 snapshots without lineup metadata and limits history to 30', () =
   expect(game.history).toHaveLength(30)
 })
 
-it('walks BBH to first and SBH to second, forcing the first runner to third', () => {
-  const bbh = play(start, 'BB')
-  const sbh = play(bbh, 'BB')
-  expect(bbh.gameState.bases).toEqual([true, false, false])
-  expect(sbh.gameState.bases).toEqual([false, true, true])
-  expect(sbh.gameState.awayScore).toBe(0)
-  expect(undo(reload(sbh)).gameState).toEqual(bbh.gameState)
-  expect(redo(undo(sbh))).toEqual(sbh)
+it('walks SBH to first and BBH to second, forcing the runner from first to third', () => {
+  const game = createActiveGame(setup)
+  game.gameState.batterIndex = 1
+  const sbh = play(game, 'BB')
+  const bbh = play(sbh, 'BB')
+  expect(sbh.gameState.bases).toEqual([true, false, false])
+  expect(bbh.gameState.bases).toEqual([false, true, true])
+  expect(bbh.gameState.awayScore).toBe(0)
+  expect(undo(reload(bbh)).gameState).toEqual(sbh.gameState)
+  expect(redo(undo(bbh))).toEqual(bbh)
 })
 
 it.each([
-  [0, 1, [true, true, true]],
-  [1, 2, [false, true, true]],
+  [0, 2, [false, true, true]],
+  [1, 1, [true, true, true]],
 ])('forces the correct runs on a loaded walk at lineup index %i', (batterIndex, runs, bases) => {
   const game = createActiveGame(setup)
   Object.assign(game.gameState, { batterIndex, bases: [true, true, true] })
@@ -76,8 +78,8 @@ it.each([
 it('uses the opposing hitter type rather than our next batter for opponent walks', () => {
   const game = createActiveGame({ ...setup, weAreHome: true })
   const walk = opponentType => score(game, { type: 'outcome', code: 'BB', opponentType, id: 1 }).gameState
-  expect(walk('BBH').bases).toEqual([true, false, false])
-  expect(walk('SBH').bases).toEqual([false, true, false])
+  expect(walk('BBH').bases).toEqual([false, true, false])
+  expect(walk('SBH').bases).toEqual([true, false, false])
   expect(walk('SBH').batterIndex).toBe(0)
 })
 
@@ -90,6 +92,13 @@ it('credits both named runners on a two-run homer and preserves them through off
   expect(redo(reload(undo(after)))).toEqual(reload(after))
 })
 
+it('rejects a home run saved in foul territory without altering the play history', () => {
+  const record = hitLocation => score(start, { type: 'outcome', code: 'HR', hitLocation })
+  expect(record({ x: 0, y: 245 })).toBe(start)
+  expect(record({ x: 140, y: 30 }).gameState.awayScore).toBe(1)
+  expect(record(null).gameState.awayScore).toBe(1)
+})
+
 it('credits a substitute who scores on a sacrifice and keeps the original runner in history', () => {
   let game = play(start, '3B')
   const incoming = { name: 'C', type: 'BBH', active: true }
@@ -100,12 +109,72 @@ it('credits a substitute who scores on a sacrifice and keeps the original runner
   expect(game.gameState.atBats.at(-1).scorers).toEqual(['C'])
 })
 
-it('credits the displaced runners on a loaded SBH walk', () => {
+it.each(['FC', 'SAC'])('rejects %s with empty bases for either side without changing the game', code => {
+  for (const weAreHome of [false, true]) {
+    const game = createActiveGame({ ...setup, weAreHome })
+    expect(play(game, code)).toBe(game)
+    const occupied = play(game, '3B')
+    const recorded = score(occupied, { type: 'outcome', code, sacRuns: 1 })
+    expect(recorded.gameState.atBats.at(-1).outcome).toBe(code)
+    expect(recorded.gameState.outs).toBe(1)
+  }
+})
+
+it('rejects a sacrifice fly with two outs or without a run scored by our team', () => {
+  const occupied = play(start, '3B')
+  const sacrifice = sacRuns => ({ type: 'outcome', code: 'SAC', sacRuns })
+  expect(score(occupied, sacrifice(0))).toBe(occupied)
+  expect(score(occupied, sacrifice(2))).toBe(occupied)
+  const twoOuts = play(play(occupied, 'K'), 'K')
+  expect(score(twoOuts, sacrifice(1))).toBe(twoOuts)
+  expect(play(twoOuts, 'F').gameState.half).toBe('bottom')
+})
+
+it('limits multiple outs by both the base occupancy and the outs remaining', () => {
+  const groundBall = (doublePlay, triplePlay) => ({ type: 'outcome', code: 'G', doublePlay, triplePlay })
+  const occupied = play(start, '1B')
+  expect(score(start, groundBall(true, false))).toBe(start)
+  expect(score(occupied, groundBall(true, true))).toBe(occupied)
+  expect(score(occupied, groundBall(true, false)).gameState.outs).toBe(2)
+  const oneOut = play(play(occupied, '1B'), 'K')
+  expect(score(oneOut, groundBall(true, true))).toBe(oneOut)
+  const zeroOuts = play(occupied, '1B')
+  expect(score(zeroOuts, groundBall(true, true)).gameState.half).toBe('bottom')
+})
+
+it('clears the selected opponent base for a runner out or run and preserves it on undo', () => {
+  const fielding = createActiveGame({ ...setup, weAreHome: true })
+  expect(score(fielding, { type: 'runnerOut', index: 1 })).toBe(fielding)
+  expect(score(fielding, { type: 'run', index: 1 })).toBe(fielding)
+  const occupied = play(fielding, '2B')
+  const out = score(occupied, { type: 'runnerOut', index: 1 })
+  expect(out.gameState).toMatchObject({ bases: [false, false, false], outs: 1 })
+  const run = score(occupied, { type: 'run', index: 1 })
+  expect(run.gameState).toMatchObject({ bases: [false, false, false], awayScore: 1 })
+  expect(undo(reload(run)).gameState).toEqual(occupied.gameState)
+  expect(score(fielding, { type: 'runnerOut', offBase: true }).gameState.outs).toBe(1)
+})
+
+it('prevents impossible pitch counts and caps manual RBIs at four', () => {
+  let counted = start
+  for (let i = 0; i < 3; i++) counted = score(counted, { type: 'ball' })
+  for (let i = 0; i < 2; i++) counted = score(counted, { type: 'strike' })
+  expect(score(counted, { type: 'ball' })).toBe(counted)
+  expect(score(counted, { type: 'strike' })).toBe(counted)
+  const strikeout = play(start, 'K')
+  expect(score(strikeout, { type: 'rbi', delta: 1 })).toBe(strikeout)
+  const loaded = play(play(play(start, '1B'), '1B'), '1B')
+  const grandSlam = play(loaded, 'HR')
+  expect(grandSlam.gameState.atBats.at(-1).rbi).toBe(4)
+  expect(score(grandSlam, { type: 'rbi', delta: 1 })).toBe(grandSlam)
+})
+
+it('credits the displaced runners on a loaded BBH walk', () => {
   const game = createActiveGame(setup)
-  Object.assign(game.gameState, { batterIndex: 1, bases: [true, true, true], runners: ['D','C','A'] })
+  Object.assign(game.gameState, { bases: [true, true, true], runners: ['D','C','B'] })
   const next = play(game, 'BB').gameState
-  expect(next.atBats[0].scorers).toEqual(['A','C'])
-  expect(next.runners).toEqual([null,'B','D'])
+  expect(next.atBats[0].scorers).toEqual(['B','C'])
+  expect(next.runners).toEqual([null,'A','D'])
 })
 
 it('can clear a scored runner, then correct their identity without changing the scoreboard', () => {

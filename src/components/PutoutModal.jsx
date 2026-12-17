@@ -1,7 +1,8 @@
 import { useState } from 'react'
+import { maxPutoutCount } from '../scoring'
 
 // Bottom sheet: record who made a groundout or flyout
-export default function PutoutModal({ outCode, battingOrder, playerPositions, bases = [false,false,false], hideFielders = false, onConfirm, onSkip }) {
+export default function PutoutModal({ outCode, battingOrder, playerPositions, bases = [false,false,false], outs = 0, hideFielders = false, onConfirm, onSkip }) {
   const [putoutPlayer,  setPutoutPlayer]  = useState('')
   const [assistPlayer,  setAssistPlayer]  = useState('')
   const [doublePlay,    setDoublePlay]    = useState(false)
@@ -15,10 +16,9 @@ export default function PutoutModal({ outCode, battingOrder, playerPositions, ba
   }))
 
   const label = outCode === 'G' ? 'Groundout' : outCode === 'FC' ? "Fielder's Choice" : outCode === 'SAC' ? 'Sacrifice Fly Catch' : 'Flyout'
-  // DP only makes sense for ground balls / FC, and only when there's a runner who could be the 2nd out
-  const canDP = (outCode === 'G' || outCode === 'FC') && bases.some(Boolean)
-  // TP needs at least 2 runners on base
-  const canTP = canDP && bases.filter(Boolean).length >= 2
+  const availableOuts = maxPutoutCount({ bases, outs }, outCode)
+  const canDP = availableOuts >= 2
+  const canTP = availableOuts >= 3
   // When we're batting, hide the fielder selection (those would be opponent fielders we don't track)
   const showFielders = !hideFielders
 
@@ -155,7 +155,9 @@ export default function PutoutModal({ outCode, battingOrder, playerPositions, ba
         )}
 
         <div className="flex gap-2 mt-2">
-          <button onClick={onSkip} className="btn btn-ghost btn-md flex-1">Skip</button>
+          <button onClick={() => onSkip(doublePlay || triplePlay, triplePlay)} className="btn btn-ghost btn-md flex-1">
+            {showFielders ? 'Skip fielders' : 'Skip'}
+          </button>
           <button
             onClick={() => onConfirm(putoutPlayer, assistPlayer, doublePlay || triplePlay, triplePlay, putoutPlayer2 || null, assistPlayer2 || null)}
             disabled={showFielders && !putoutPlayer}

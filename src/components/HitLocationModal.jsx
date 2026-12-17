@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { SoftballField } from './SoftballField'
-import { depthLabel, HIT_COLORS } from './softballFieldConstants'
+import { depthLabel, HIT_COLORS, isBaseHit, isFairTerritory } from './softballFieldConstants'
 
 // ── Hit location modal ────────────────────────────────────────────────────────
 export default function HitLocationModal({ batter, outcomeCode, onConfirm, onSkip }) {
   const [location, setLocation] = useState(null)
-  const isHit = ['1B','2B','3B','HR'].includes(outcomeCode)
+  const isHit = isBaseHit(outcomeCode)
+  const foulHit = location && isHit && !isFairTerritory(location)
+  const canSave = Boolean(location && !foulHit)
   const label = isHit ? 'Where did the ball land?' : 'Where was the ball hit?'
 
   return (
@@ -20,7 +22,10 @@ export default function HitLocationModal({ batter, outcomeCode, onConfirm, onSki
             </span>
           </div>
           <p className="text-sm text-gray-600 mb-1 font-medium">{batter}</p>
-          <p role="status" className="text-sm text-gray-600 mb-3">{location ? depthLabel(location) : 'Tap to estimate depth. Tap again to move the marker.'}</p>
+          <p role="status" className="text-sm text-gray-600 mb-3">
+            {foulHit ? 'That spot is foul. Tap on or inside the foul lines to save a hit location.'
+              : location ? depthLabel(location) : 'Tap to estimate depth. Tap again to move the marker.'}
+          </p>
 
           <div className="rounded-xl overflow-hidden border border-gray-200 bg-green-900/10 mb-4 mx-auto" style={{ maxWidth: "min(100%, 68dvh)" }}>
             <SoftballField onLocationSelect={setLocation} />
@@ -32,8 +37,8 @@ export default function HitLocationModal({ batter, outcomeCode, onConfirm, onSki
           <button
             type="button"
             onClick={() => onConfirm({ ...location, fieldVersion: 2 })}
-            disabled={!location}
-            className={`btn btn-md flex-1 ${location ? 'btn-success' : 'btn-ghost opacity-50'}`}
+            disabled={!canSave}
+            className={`btn btn-md flex-1 ${canSave ? 'btn-success' : 'btn-ghost opacity-50'}`}
           >
             {location ? '✓ Save Location' : 'Tap field first'}
           </button>

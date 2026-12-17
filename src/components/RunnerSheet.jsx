@@ -41,8 +41,8 @@ export default function RunnerSheet({ action, state, order, onPick, onClose }) {
             })}
             {editing && state.bases[action.index] &&
               <button className={button} onClick={() => onPick({ occupied: false })}>Clear base</button>}
-            <button className={button} onClick={() => onPick({ occupied: true })}>
-              {out ? 'Already off base' : 'Unknown runner'}
+            <button className={button} onClick={() => onPick(out ? { offBase: true } : { occupied: true })}>
+              {out ? 'Runner already cleared' : 'Unknown runner'}
             </button>
           </>}
         </div>

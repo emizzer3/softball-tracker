@@ -155,6 +155,17 @@
 .live-game .live-outcomes [data-tone=btn-danger] { background: var(--out); color: white; }
 .live-game .live-outcomes [data-tone=btn-primary] { background: var(--ink); color: white; }
 .live-game .live-outcomes [data-tone=btn-warning] { background: #fff8c1; border-color: #e4d457; }
+.live-game .live-outcomes button:disabled {
+  background: #eff3f7;
+  border-color: var(--line);
+  color: #657287;
+  cursor: default;
+}
+.live-game .live-outcomes p {
+  grid-column: 1 / -1;
+  color: #526177;
+  font-size: .75rem;
+}
 .live-game .live-manage { margin: 8px 0; }
 .live-game .live-manage button { flex: 1; }
 .live-game :is(.live-runner-out,.live-end) { width: 100%; margin-bottom: 6px; }

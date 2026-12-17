@@ -1,9 +1,10 @@
 import { validateOrder } from './battingOrder'
+import { isBaseHit, isFairTerritory } from './components/softballFieldConstants'
 
 const BASES_ON_OUTCOME = {
   '1B': 1, '2B': 2, '3B': 3, 'HR': 4, 'E': 1, 'FC': 1,
   // SAC handled separately — user picks how many runners tagged up and scored
-  // BB handled separately — co-ed rule: BBH walks to 1B, SBH walks to 2B
+  // BB handled separately to force runners to advance when the batter walks.
 }
 
 function initState(setup) {
@@ -49,6 +50,24 @@ export function restoreGame(setup, saved) {
     history: saved.history || [],
     redoStack: saved.redoStack || [],
   }
+}
+
+export function canScoreOutcome(state, code) {
+  if (code === 'SAC') return state.outs < 2 && state.bases.some(Boolean)
+  return code !== 'FC' || state.bases.some(Boolean)
+}
+
+export function walkBaseFor(batterType) {
+  return batterType === 'BBH' ? 2 : 1
+}
+
+export function maxPutoutCount(state, code) {
+  if (code !== 'G' && code !== 'FC') return 1
+  return Math.min(3 - state.outs, 1 + state.bases.filter(Boolean).length)
+}
+
+export function canIncreaseRbi(play) {
+  return play.outcome !== 'K' && (play.rbi || 0) < 4
 }
 
 // Only mutate the new draft. All nested arrays/records are replaced on write.
@@ -113,7 +132,7 @@ function scoreOutcome({ setup, battingOrder, gameState: gs }, action, types) {
     if (triplePlay) removeLead()
   } else if (code === 'BB') {
     force(0, hitter)
-    if (batterType === 'SBH') {
+    if (walkBaseFor(batterType) === 2) {
       slots[0] = null
       force(1, hitter)
     }
@@ -237,9 +256,16 @@ export function score(active, action, roster = []) {
     return player
   }
   switch (action.type) {
-    case 'outcome':
+    case 'outcome': {
+      const { code, doublePlay, triplePlay, sacRuns = 0 } = action
+      const outsOnPlay = triplePlay ? 3 : doublePlay ? 2 : 1
+      if (!canScoreOutcome(gs, code) || outsOnPlay > maxPutoutCount(gs, code)) return active
+      if (action.hitLocation && isBaseHit(code) && !isFairTerritory(action.hitLocation)) return active
+      if (code === 'SAC' && (!Number.isInteger(sacRuns) || sacRuns < 0 || (ours && sacRuns === 0) ||
+          sacRuns > gs.bases.filter(Boolean).length)) return active
       g = scoreOutcome(active, action, types)
       break
+    }
     case 'sub': {
       const { from, incoming } = action
       if (!incoming?.active || !battingOrder.includes(from) || battingOrder.includes(incoming.name)) return active
@@ -258,8 +284,14 @@ export function score(active, action, roster = []) {
     case 'fielding':
       g.fieldingLog = { ...gs.fieldingLog, [action.key]: { ...action.assignments } }
       break
-    case 'ball': g.balls++; break
-    case 'strike': g.strikes++; break
+    case 'ball':
+      if (gs.balls >= 3) return active
+      g.balls++
+      break
+    case 'strike':
+      if (gs.strikes >= 2) return active
+      g.strikes++
+      break
     case 'base': {
       const { index, player } = action
       if (![0,1,2].includes(index)) return active
@@ -271,7 +303,8 @@ export function score(active, action, roster = []) {
       break
     }
     case 'runnerOut':
-      if (runnerIndex >= 0) clearBase(g, runnerIndex)
+      if (gs.bases[runnerIndex]) clearBase(g, runnerIndex)
+      else if (!action.offBase || action.index != null || action.player) return active
       g.playLog = [...gs.playLog, { ...action, inning, half }]
       recordOut(g, setup)
       break
@@ -283,12 +316,15 @@ export function score(active, action, roster = []) {
     case 'rbi': {
       let delta = 1
       let play = gs
-      if (action.type === 'run' && ours) {
-        g.playLog = [...gs.playLog, { type: 'run', player: takeRunner(), inning, half }]
+      if (action.type === 'run') {
+        if (action.index != null && !gs.bases[runnerIndex]) return active
+        const player = takeRunner()
+        if (ours) g.playLog = [...gs.playLog, { type: 'run', player, inning, half }]
       }
       if (action.type === 'rbi') {
         play = gs.atBats.at(-1)
         if (!play || play.inning !== inning || play.half !== half || ![1,-1].includes(action.delta)) return active
+        if (action.delta === 1 && !canIncreaseRbi(play)) return active
         const rbi = Math.max(0, (play.rbi || 0) + action.delta)
         delta = rbi - (play.rbi || 0)
         if (!delta) return active
@@ -297,6 +333,7 @@ export function score(active, action, roster = []) {
           const scorers = [...(play.scorers ?? Array(play.rbi || 0).fill(null))]
           if (play.outcome === 'HR' && !play.scorers && scorers.length) scorers[0] = play.batter
           if (delta > 0) {
+            if (action.index != null && !gs.bases[runnerIndex]) return active
             const player = takeRunner()
             if (player && scorers.includes(player)) return active
             scorers.push(player)

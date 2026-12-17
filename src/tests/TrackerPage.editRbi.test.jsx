@@ -39,6 +39,49 @@ function seededGameState() {
   }
 }
 
+it.each(['bottom', 'top'])('requires a runner for Fielder’s Choice and Sac Fly in the %s half', half => {
+  render(<TrackerPage setup={setup} savedState={{ gameState: { ...seededGameState(), half } }} />)
+  if (half === 'top') fireEvent.click(screen.getByText('Track opponent at-bats in detail'))
+  const choice = screen.getByRole('button', { name: "FC Fielder's Choice" })
+  const sacrifice = screen.getByRole('button', { name: 'SAC Sac Fly' })
+  expect(choice).toBeDisabled()
+  expect(sacrifice).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'G Groundout' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'F Flyout' })).toBeEnabled()
+
+  const walk = half === 'top' ? 'BBH Walk to 2nd' : 'BB Walk to 2nd'
+  fireEvent.click(screen.getByRole('button', { name: walk }))
+  expect(screen.getByRole('button', { name: 'Second base' })).toHaveAttribute('aria-pressed', 'true')
+  expect(choice).toBeEnabled()
+  expect(sacrifice).toBeEnabled()
+
+  fireEvent.click(screen.getAllByRole('button', { name: 'Undo', exact: true })[0])
+  expect(choice).toBeDisabled()
+  expect(sacrifice).toBeDisabled()
+})
+
+it('shows the corrected walk destinations in the scorer and the guide', () => {
+  render(<TrackerPage setup={setup} />)
+  fireEvent.click(screen.getByText('Track opponent at-bats in detail'))
+  expect(screen.getByRole('button', { name: 'BBH Walk to 2nd' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'SBH Walk to 1st' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Guide' }))
+  expect(screen.getByText(/BBH advances directly to second base\. SBH advances to first base\./)).toBeInTheDocument()
+})
+
+it('clears an opponent’s selected base when the runner is put out', () => {
+  const gameState = { ...seededGameState(), half: 'top', bases: [true, false, true] }
+  render(<TrackerPage setup={setup} savedState={{ gameState }} />)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Runner Out' }))
+  const confirmOut = screen.getByRole('button', { name: /Record Out/ })
+  expect(confirmOut).toBeDisabled()
+  fireEvent.change(screen.getByRole('combobox', { name: 'Runner out at' }), { target: { value: '2' } })
+  fireEvent.click(confirmOut)
+  expect(screen.getByRole('button', { name: 'Third base' })).toHaveAttribute('aria-pressed', 'false')
+  expect(screen.getByRole('button', { name: 'First base' })).toHaveAttribute('aria-pressed', 'true')
+})
+
 describe('TrackerPage manual RBI edit', () => {
   it('increases the run counter when RBI is manually incremented', () => {
     render(

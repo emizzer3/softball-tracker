@@ -1,8 +1,9 @@
 import { useState } from 'react'
 
-export default function RunnerOutModal({ mode, battingOrder, playerPositions, onConfirm, onCancel }) {
+export default function RunnerOutModal({ mode, battingOrder, playerPositions, bases = [], onConfirm, onCancel }) {
   const [fielder,  setFielder]  = useState('')
   const [assister, setAssister] = useState('')
+  const [runner, setRunner] = useState(() => bases.filter(Boolean).length === 1 ? String(bases.findIndex(Boolean)) : '')
 
   const players = battingOrder.map(name => ({
     name,
@@ -35,6 +36,15 @@ export default function RunnerOutModal({ mode, battingOrder, playerPositions, on
         <p className="text-xs text-gray-500 mb-3">
           Record an out on a runner without ending the current at-bat. Select the player who made the out (PO) and any assist (A), or leave both blank.
         </p>
+        <label className="block text-sm mb-3">Runner out at
+          <select className="input" value={runner} onChange={e => setRunner(e.target.value)}>
+            <option value="">Choose a runner</option>
+            {['First base', 'Second base', 'Third base'].map((base, index) => bases[index] && (
+              <option key={base} value={index}>{base}</option>
+            ))}
+            <option value="cleared">Runner already cleared</option>
+          </select>
+        </label>
 
         <div className="mb-3">
           <div className="flex items-center gap-2 mb-2">
@@ -79,7 +89,8 @@ export default function RunnerOutModal({ mode, battingOrder, playerPositions, on
         <div className="flex gap-2 mt-2">
           <button onClick={onCancel} className="btn btn-ghost btn-md flex-1">Cancel</button>
           <button
-            onClick={() => onConfirm(fielder || null, assister || null)}
+            disabled={runner === ''}
+            onClick={() => onConfirm(fielder || null, assister || null, runner === 'cleared' ? { offBase: true } : { index: Number(runner) })}
             className="btn btn-danger btn-md flex-1"
           >
             ✓ Record Out

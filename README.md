@@ -5,11 +5,16 @@ Mixed recreational slow-pitch softball live tracker. Installable on iPhone/Andro
 ## Features
 
 - **Game Setup** — date, teams, select players, batting order with strict BBH/SBH alternation enforced
-- **Live At-Bats Tracker** — balls/strikes, all outcomes (1B/2B/3B/HR/BB/K/F/G/E/FC/SAC), base diamond, stolen bases, mid-game substitutions, fielding positions per inning, error logging
+- **Live At-Bats Tracker** — balls/strikes, all outcomes (1B/2B/3B/HR/BB/K/F/G/E/FC/SAC), base diamond, runner corrections, mid-game substitutions, fielding positions per inning, error logging
 - **Classic Scoresheet** — traditional diamond grid (innings × batters), score by inning, print to PDF via browser
 - **Season Stats** — cumulative stats across all saved games, game history
 - **Admin (PIN-locked)** — add/remove players, toggle active/inactive, BBH ↔ SBH, change PIN (default: `1234`)
 - **PWA** — install to home screen, works offline after first load
+
+## Scoring guide
+
+- On four balls, BBH advances directly to second base and SBH advances to first base. A walk does not count as an at-bat.
+- Record base-hit locations on or inside the foul lines. If you did not see where a fair ball landed, score the hit and skip the location.
 
 ## Deploy to GitHub Pages (free)
 

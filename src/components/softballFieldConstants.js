@@ -24,9 +24,20 @@ export function infieldHit({ x, y, fieldVersion }) {
   return Math.hypot(x - FIELD_HOME[0], y - FIELD_FIRST[1]) <= INFIELD_RADIUS
 }
 
+export function isFairTerritory({ x, y }) {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > FIELD_W || y < 0 || y > FIELD_H) return false
+  const dx = x - FIELD_HOME[0], dy = y - FIELD_HOME[1]
+  const sideOfLine = ([lineX, lineY]) => (lineX - FIELD_HOME[0]) * dy - (lineY - FIELD_HOME[1]) * dx
+  return sideOfLine(FIELD_LF) >= 0 && sideOfLine(FIELD_RF) <= 0
+}
+
+export function isBaseHit(code) {
+  return ['1B', '2B', '3B', 'HR'].includes(code)
+}
+
 export function depthLabel({ x, y }) {
   const dx = x - FIELD_HOME[0], dy = FIELD_HOME[1] - y
-  if (Math.abs(dx) > dy) return 'Outside the foul lines'
+  if (!isFairTerritory({ x, y })) return 'Outside the foul lines'
   if (infieldHit({ x, y, fieldVersion: 2 })) return 'Estimated depth · Infield'
   // Divide the illustrated outfield into thirds along the direction of the hit.
   const distance = Math.hypot(dx, dy)

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { runSummary } from '../runs'
+import { score } from '../scoring'
 
 it('opens sample season stats without changing saved team or game data', async () => {
   vi.stubEnv('VITE_WEB_BETA', 'true')
@@ -12,7 +13,12 @@ it('opens sample season stats without changing saved team or game data', async (
     const { default: App } = await import('../App.jsx')
     const { newBetaPractice, sampleSeason } = await import('../webBeta.js')
     expect(sampleSeason.sft_roster).toHaveLength(14)
-    expect(newBetaPractice().battingOrder).toHaveLength(10)
+    const practice = newBetaPractice()
+    expect(practice.battingOrder).toHaveLength(10)
+    const sbhWalk = score(practice, { type: 'outcome', code: 'BB' })
+    expect(sbhWalk.gameState.runners[0]).toBe('Beth Davies')
+    const bbhWalk = score(sbhWalk, { type: 'outcome', code: 'BB' })
+    expect(bbhWalk.gameState.runners[1]).toBe('George Wilson')
     for (const game of sampleSeason.sft_games) {
       const teamAtBats = game.atBats.filter(atBat => !atBat.isOpponent)
       expect(new Set(teamAtBats.map(atBat => atBat.batter)).size).toBe(10)
