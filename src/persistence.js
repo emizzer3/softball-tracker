@@ -9,7 +9,7 @@ const QUEUE = 'sft_sync_queue'
 export function openStorage() {
   const version = localStorage.getItem(VERSION)
   if (version !== null && !['1', '2'].includes(version)) {
-    throw new Error('This data needs a newer version of Softball Tracker.')
+    throw new Error('This data needs a newer version of Dugout Relay.')
   }
   recover()
   // Malformed JSON must never silently become an empty writable season.

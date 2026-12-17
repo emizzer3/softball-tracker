@@ -94,6 +94,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
       selected, ringers, playersOk, order, orderOk,
       dhBBH, dhSBH, fieldingLineup, fieldingOk])
 
+  const isBristolLeague = /\bbristol\b/i.test(division || '')
   const isLeague     = gameType === 'League'
   const isTournament = gameType === 'Tournament'
   const opponent = isLeague ? (oppTeam === 'Other' ? oppOther : oppTeam) : oppFree
@@ -215,7 +216,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
       id: Date.now().toString(),
       date, gameType,
       tournamentName: isTournament ? tournamentName.trim() : '',
-      pitch:    isLeague ? (pitch || null) : null,
+      pitch:    isLeague ? ((typeof pitch === 'string' ? pitch.trim() : pitch) || null) : null,
       home, away, weAreHome,
       innings:  isTournament ? 99 : 7,
       timed:    isTournament,
@@ -365,26 +366,24 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
             )}
           </div>
 
-          {/* Pitch picker — only meaningful for League games */}
           {isLeague && (
             <div>
-              <label className="label">Pitch</label>
-              <div className="flex gap-2">
-                {[1,2,3,4].map(n => (
-                  <button key={n} type="button"
-                    aria-pressed={pitch === n} onClick={() => { setPitch(n); setDetailsOk(false) }}
-                    className={`btn btn-sm px-4 ${pitch === n ? 'btn-primary' : 'btn-ghost'}`}>
-                    {n}
-                  </button>
-                ))}
-                {pitch && (
-                  <button type="button"
-                    onClick={() => { setPitch(null); setDetailsOk(false) }}
-                    className="btn btn-sm btn-ghost text-xs text-gray-600">
-                    clear
-                  </button>
-                )}
-              </div>
+              <label className="label" htmlFor="league-pitch">Pitch (optional)</label>
+              {isBristolLeague && (
+                <div className="flex flex-wrap gap-2 mb-2" role="group" aria-label="Bristol pitch shortcuts">
+                  {[1, 2, 3, 4].map(number => (
+                    <button key={number} type="button" aria-label={'Pitch ' + number}
+                      aria-pressed={String(pitch) === String(number)}
+                      onClick={() => { setPitch(number); setDetailsOk(false) }}
+                      className={`btn btn-sm px-4 ${String(pitch) === String(number) ? 'btn-primary' : 'btn-ghost'}`}>
+                      {number}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <input id="league-pitch" className="input" value={pitch ?? ''}
+                placeholder="Pitch number or name"
+                onChange={event => { setPitch(event.target.value); setDetailsOk(false) }} />
             </div>
           )}
 
@@ -431,28 +430,27 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
         {/* Add a ringer */}
         <div className="border-t border-dashed border-gray-200 pt-3 mt-1 mb-3">
           <p className="text-xs font-semibold text-gray-500 mb-2">Add a Ringer (one game only)</p>
-          <div className="flex gap-2">
-            <input
-              className="input flex-1 text-sm"
-              placeholder="Ringer name…"
-              aria-label="Ringer name" value={ringerName}
-              onChange={e => setRingerName(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && addRinger()}
-            />
-            <button
-              type="button"
-              onClick={() => setRingerType(t => t === 'BBH' ? 'SBH' : 'BBH')}
-              className={`btn btn-sm shrink-0 w-12 ${ringerType === 'BBH' ? 'btn-primary' : 'btn-success'}`}
-            >
-              {ringerType}
-            </button>
-            <button
-              type="button"
-              onClick={addRinger}
-              disabled={!ringerName.trim()}
-              className="btn btn-sm btn-success shrink-0"
-            >
-              Add
+          <div className="grid grid-cols-[minmax(0,1fr)_6rem] items-end gap-2">
+            <label className="min-w-0">
+              <span className="label">Ringer name</span>
+              <input
+                className="input text-sm"
+                placeholder="e.g. Alex Morgan"
+                value={ringerName}
+                onChange={e => setRingerName(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && addRinger()}
+              />
+            </label>
+            <div>
+              <label htmlFor="ringer-hitter-type" className="label">Hitter type</label>
+              <select id="ringer-hitter-type" className="input text-sm" value={ringerType} onChange={e => setRingerType(e.target.value)}>
+                <option value="BBH">BBH</option>
+                <option value="SBH">SBH</option>
+              </select>
+            </div>
+            <button type="button" onClick={addRinger} disabled={!ringerName.trim()}
+              className="btn btn-sm btn-success col-span-2 justify-self-end">
+              Add ringer
             </button>
           </div>
         </div>

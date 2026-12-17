@@ -13,7 +13,7 @@ export default defineConfig({
       name: 'offline-shell',
       apply: 'build',
       writeBundle({ dir }, bundle) {
-        const assets = Object.keys(bundle).filter(file => file.startsWith('assets/')).sort()
+        const assets = [...Object.keys(bundle).filter(file => file.startsWith('assets/')), 'manifest.json', 'icon-192.png', 'icon-512.png'].sort()
         const worker = readFileSync('public/sw.js', 'utf8')
         const version = createHash('sha256').update(worker).update(JSON.stringify(assets))
           .update(readFileSync(join(dir, 'index.html'))).digest('hex').slice(0, 16)

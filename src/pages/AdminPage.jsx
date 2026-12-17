@@ -54,12 +54,18 @@ function AddPlayerForm({ onAdd }) {
   return (
     <form onSubmit={submit} className="card mb-4">
       <h3 className="font-semibold mb-3 flex items-center gap-2"><Plus size={18} /> Add Player</h3>
-      <div className="flex gap-2 mb-2">
-        <input className="input flex-1" placeholder="Player name" value={name} onChange={e => setName(e.target.value)} />
-        <select className="input w-24" value={type} onChange={e => setType(e.target.value)}>
-          <option value="BBH">BBH</option>
-          <option value="SBH">SBH</option>
-        </select>
+      <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2 mb-2">
+        <label className="min-w-0">
+          <span className="label">Player name</span>
+          <input className="input" placeholder="e.g. Alex Morgan" value={name} onChange={e => setName(e.target.value)} />
+        </label>
+        <div>
+          <label htmlFor="roster-hitter-type" className="label">Hitter type</label>
+          <select id="roster-hitter-type" className="input" value={type} onChange={e => setType(e.target.value)}>
+            <option value="BBH">BBH</option>
+            <option value="SBH">SBH</option>
+          </select>
+        </div>
       </div>
       <p className="text-xs text-gray-500 mb-3">BBH = Big Bat Hitter · SBH = Small Bat Hitter</p>
       <button type="submit" className="btn btn-success btn-sm w-full">Add to Roster</button>

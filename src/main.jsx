@@ -4,10 +4,12 @@ import './index.css'
 import App from './App.jsx'
 
 import { openStorage } from './persistence'
+import { seedWebBetaPractice } from './webBeta'
 
 const root = createRoot(document.getElementById('root'))
 try {
   openStorage()
+  seedWebBetaPractice()
   root.render(
     <StrictMode>
       <App />

@@ -228,7 +228,13 @@ function ScoringApp({ secureCloud }) {
   }
 
   if (!onboarded) {
-    return <OnboardingPage onComplete={() => setOnboarded(true)} />
+    return <OnboardingPage onComplete={() => {
+      if (import.meta.env.VITE_WEB_BETA === 'true') {
+        setTeamConfig({ ...getTeamConfig(), teamId: 'local' })
+        setCloudConnected(true)
+      }
+      setOnboarded(true)
+    }} />
   }
 
   if (!secureCloud && !cloudConnected) {

@@ -1,4 +1,5 @@
-import { ArrowRight, CalendarDays, ChevronRight, Diamond, Plus, UsersRound } from 'lucide-react'
+import relayLogo from '../assets/dugout-relay.png'
+import { ArrowRight, CalendarDays, ChevronRight, Plus, UsersRound } from 'lucide-react'
 import { getActiveGame, getSchedule, getAllSetupDrafts, getTeamConfig, getGames, getSeasonRecord, getDivision, getRoster } from '../storage'
 import './clubhouse.css'
 
@@ -37,7 +38,7 @@ export default function Clubhouse({ gamesOnly, onStart, onFixture, onStats, onTe
   const players = getRoster().filter(p => p.active).length
   const state = active?.gameState
   return <main className="club">
-    <header><span><Diamond fill="#f5e548" strokeWidth={2.5}/>Softball Tracker</span>
+    <header><span><img src={relayLogo} width="28" height="28" className="rounded-md" alt="" />Dugout Relay</span>
       <button onClick={onTeam} aria-label="Team and roster"><UsersRound size={19}/>{players} {players === 1 ? 'player' : 'players'}</button>
     </header>
     <section className="club-lead">
