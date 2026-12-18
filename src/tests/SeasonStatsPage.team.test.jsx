@@ -68,10 +68,10 @@ describe('Team tab — situational hitting', () => {
     expect(screen.getByText('No runners in scoring position yet this season')).toBeInTheDocument()
   })
 
-  it('shows the LOB caveat caption', () => {
-    setupMocks()
+  it('labels estimated legacy LOB', () => {
+    setupMocks({ situational: { team: { rispAB: 0, rispAvg: '.000', lobPerGame: 3, gidpCount: 0, lobEstimatedHalves: 2 }, players: [] } })
     render(<SeasonStatsPage onHome={() => {}} onViewGame={() => {}} />)
     fireEvent.click(screen.getByText('Team'))
-    expect(screen.getByText(/runner makes the final out/)).toBeInTheDocument()
+    expect(screen.getByText(/LOB includes 2 estimated half-innings/)).toBeInTheDocument()
   })
 })

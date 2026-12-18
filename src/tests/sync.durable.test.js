@@ -41,16 +41,20 @@ it('protects pending deletions and ignores cloud active games', async () => {
   expect(getQueue()).toEqual([])
 })
 
-it('retains both versions of diverging collections without overwriting either', async () => {
+it('merges disjoint additions using an empty common ancestor', async () => {
   remote([])
   await pullAllData('A')
   save(fixture)
   remote([{ id: 'other' }], 'v2')
   await pullAllData('A')
+  expect(read()).toEqual([{ id: 'other' }, ...fixture])
+  expect(pending('A', 'sft_games').value).toEqual(read())
+  expect(getConflicts()).toEqual([])
+  const match = vi.fn(() => ({ select: async () => ({ data: [{ updated_at: 'v3' }] }) }))
+  table.update.mockReturnValue({ match })
   await flushQueue()
-  expect(read()).toEqual(fixture)
-  expect(getConflicts()).toEqual(['sft_games'])
-  expect(table.update).not.toHaveBeenCalled()
+  expect(match).toHaveBeenCalledWith({ team_id: 'A', key: 'games', updated_at: 'v2' })
+  expect(getQueue()).toEqual([])
 })
 
 it('does not acknowledge a newer snapshot while the previous request is pending', async () => {
@@ -119,4 +123,51 @@ it('keeps old team data isolated including drafts on a confirmed switch', async 
   const keys = Object.keys(localStorage.data || localStorage)
   const saved = keys.find(key => key.startsWith('sft_previous_team_'))
   expect(JSON.parse(localStorage.getItem(saved)).sft_games).toEqual(fixture)
+})
+
+it('keeps a competing deletion and edit available to both devices', async () => {
+  remote(fixture)
+  await pullAllData('A')
+  save([])
+  const edited = [{ id: 'g1', homeScore: 7 }]
+  remote(edited, 'v2')
+  await pullAllData('A')
+  await flushQueue()
+  expect(read()).toEqual([])
+  expect(getConflicts()).toEqual(['sft_games'])
+  expect(pending('A', 'sft_games').remote.value).toEqual(edited)
+  expect(table.update).not.toHaveBeenCalled()
+})
+
+it('does not guess a merge when an older device lacked a common game snapshot', async () => {
+  save(fixture)
+  remote([{ id: 'other' }], 'v2')
+  await pullAllData('A')
+  expect(read()).toEqual(fixture)
+  expect(getConflicts()).toEqual(['sft_games'])
+  expect(pending('A', 'sft_games').remote.value).toEqual([{ id: 'other' }])
+})
+
+it.each([
+  { games: [null] },
+  { games: [{ id: 'g1', roster: {} }] },
+  { games: [{ id: 'g1', atBats: [null] }] },
+  { games: [{ id: 1 }, { id: '1' }] },
+])('rejects malformed remote games before changing local scores (%j)', async ({ games: malformed }) => {
+  remote(fixture)
+  await pullAllData('A')
+  remote(malformed, 'v2')
+  await expect(pullAllData('A')).rejects.toThrow('Invalid team data')
+  expect(read()).toEqual(fixture)
+})
+
+it('reconciles older numeric game IDs without converting the stored game ID', async () => {
+  const original = { id: 1, homeScore: 2 }
+  remote([original])
+  await pullAllData('A')
+  save([original, { id: 2, homeScore: 3 }])
+  remote([{ ...original, homeScore: 4 }], 'v2')
+  await pullAllData('A')
+  expect(read()).toEqual([{ ...original, homeScore: 4 }, { id: 2, homeScore: 3 }])
+  expect(getConflicts()).toEqual([])
 })

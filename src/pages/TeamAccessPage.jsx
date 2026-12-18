@@ -1,7 +1,7 @@
 import { betaCloudEnabled } from '../betaActivity'
 import { exportAllData } from '../backup'
 import { useEffect, useState } from 'react'
-import { getTeamConfig } from '../storage'
+import { getTeamConfig, setTeamConfig } from '../storage'
 import { loadViewerData } from '../sync'
 import { bindTeam, createBetaTeam, listMemberships, register, setTeamMember, signIn, signOut, teamSession } from '../teamAccess'
 import ViewerPage from './ViewerPage'
@@ -21,34 +21,68 @@ export default function TeamAccessPage({ renderScoring }) {
 
   useEffect(() => {
     let cancelled = false
+    let restoring = false
+    const grantKey = 'sft_cloud_device_access'
+    function cachedAccess() {
+      const saved = getTeamConfig()
+      if (saved?.cloudUserId && ['owner', 'manager', 'scorer'].includes(saved.role) &&
+          localStorage.getItem(grantKey) === saved.cloudUserId) setAccess(saved)
+    }
     async function restore() {
+      if (restoring) return
+      restoring = true
       try {
         const saved = getTeamConfig()
         if (!navigator.onLine) {
-          if (saved?.cloudUserId && localStorage.getItem('sft_cloud_device_access') === saved.cloudUserId) {
-            if (!cancelled) setAccess(saved)
-          }
+          if (!cancelled) cachedAccess()
           return
         }
         const account = await teamSession()
-        if (cancelled || !account) return
+        if (cancelled) return
+        if (!account || (saved?.cloudUserId && saved.cloudUserId !== account.id)) {
+          localStorage.removeItem(grantKey)
+          setAccess(null)
+        }
+        if (!account) return
         const teams = await listMemberships(account.id)
         if (cancelled) return
         setUser(account)
         setMemberships(teams)
         const current = teams.find(team => team.teamId === saved?.teamId)
-        if (current && current.role !== 'viewer' && saved.cloudUserId === account.id) {
-          localStorage.setItem('sft_cloud_device_access', account.id)
-          setAccess(current)
+        if (saved?.cloudUserId === account.id) {
+          localStorage.removeItem(grantKey)
+          setAccess(null)
+          if (current && ['owner', 'manager', 'scorer'].includes(current.role)) {
+            const confirmed = { ...saved, ...current }
+            setTeamConfig(confirmed)
+            localStorage.setItem(grantKey, account.id)
+            setAccess(confirmed)
+          } else {
+            setTeamConfig({ ...saved, role: current?.role ?? null })
+          }
         }
       } catch (problem) {
-        if (!cancelled) setError(problem.message)
+        if (!cancelled) {
+          const transportFailure = ['AuthRetryableFetchError', 'AbortError', 'TimeoutError'].includes(problem.name) ||
+            (!problem.code && !problem.status && /fetch|network|timeout|timed out|offline|connection/i.test(problem.message))
+          if (transportFailure) cachedAccess()
+          else {
+            localStorage.removeItem(grantKey)
+            setAccess(null)
+          }
+          setError(problem.message)
+        }
       } finally {
+        restoring = false
         if (!cancelled) setBusy(false)
       }
     }
     restore()
-    return () => { cancelled = true }
+    window.addEventListener('online', restore)
+    return () => {
+      cancelled = true
+      window.removeEventListener('online', restore)
+    }
   }, [])
 
   function downloadLocalBackup() {
@@ -100,7 +134,13 @@ export default function TeamAccessPage({ renderScoring }) {
         return
       }
       const account = await signIn(email, password)
+      localStorage.removeItem('sft_cloud_device_access')
       const teams = await listMemberships(account.id)
+      const saved = getTeamConfig()
+      if (saved?.cloudUserId === account.id) {
+        const confirmed = teams.find(team => team.teamId === saved.teamId)
+        setTeamConfig({ ...saved, role: confirmed?.role ?? null })
+      }
       setUser(account)
       setMemberships(teams)
     } catch (problem) {
@@ -130,8 +170,8 @@ export default function TeamAccessPage({ renderScoring }) {
     setBusy(true)
     setError('')
     try {
-      await signOut()
       localStorage.removeItem('sft_cloud_device_access')
+      await signOut()
       setAccess(null)
       setView(null)
       setUser(null)

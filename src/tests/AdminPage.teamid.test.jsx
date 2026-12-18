@@ -32,3 +32,15 @@ describe('AdminPage TeamIdSection', () => {
     expect(screen.queryByText(/your team id/i)).not.toBeInTheDocument()
   })
 })
+
+it('reports a case-insensitive duplicate and preserves existing roster records', async () => {
+  const { saveRoster, getRoster } = await import('../storage')
+  const original = { id: 'p1', name: 'Alex', type: 'SBH', active: false }
+  saveRoster([original])
+  render(<AdminPage onBack={vi.fn()} requirePin={false} />)
+  await userEvent.type(screen.getByLabelText('Player name'), ' alex ')
+  await userEvent.click(screen.getByRole('button', { name: 'Add to Roster' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('already on the roster')
+  expect(getRoster()).toEqual([original])
+  expect(screen.getByLabelText('Player name')).toHaveValue(' alex ')
+})

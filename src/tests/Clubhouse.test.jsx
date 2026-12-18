@@ -13,6 +13,20 @@ it('opens a saved fixture with its own draft', () => {
   expect(onFixture).toHaveBeenCalledWith(fixture)
 })
 
+it('moves a completed fixture out of upcoming without hiding its result', () => {
+  saveSchedule([{ id: 'one', date: '2090-02-02', opponent: 'Jets' }])
+  const onGame = vi.fn()
+  const onFixture = vi.fn()
+  const game = { id: 'finished', fixtureId: 'one', date: '2090-02-02', home: 'Waves', away: 'Jets',
+    homeScore: 7, awayScore: 2, result: 'W' }
+  saveGame(game)
+  render(<Clubhouse onGame={onGame} onFixture={onFixture} />)
+  fireEvent.click(screen.getByRole('button', { name: /Jets.*7 – 2/ }))
+  expect(onGame).toHaveBeenCalledWith(game)
+  expect(onFixture).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: /Jets.*Draft/ })).not.toBeInTheDocument()
+})
+
 it('promotes the active game and displays previous results from our perspective', () => {
   const game = { id: 'test', home: 'Jets', away: 'Waves', weAreHome: false, awayScore: 14, homeScore: 5, result: 'W' }
   setTeamConfig({ name: 'Waves' })

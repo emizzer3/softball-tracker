@@ -65,3 +65,27 @@ describe('computeGroupStats', () => {
     expect(bbh.AVG).toBe('.000')
   })
 })
+
+it('uses a game roster snapshot to classify each result when a player changes hitter type', () => {
+  const player = { id: 'p1', name: 'Alice', type: 'SBH', active: true }
+  const games = [
+    { id: 'g1', roster: [{ ...player, type: 'BBH' }],
+      atBats: [{ batter: 'Alice', outcome: 'HR', rbi: 2 }] },
+    { id: 'g2', roster: [player], atBats: [{ batter: 'Alice', outcome: 'K' }] },
+    { id: 'g3', atBats: [{ batter: 'Alice', outcome: '1B' }] },
+  ]
+  const [bbh, sbh] = computeGroupStats(games, [player])
+  expect(bbh).toMatchObject({ AB: 1, H: 1, HR: 1, RBI: 2, players: 1, unclassifiedPlayers: 1 })
+  expect(sbh).toMatchObject({ AB: 1, K: 1, players: 1, unclassifiedPlayers: 1 })
+})
+
+it('marks legacy fallback as inferred and skips a roster snapshot with an ambiguous name', () => {
+  const player = { id: 'p1', name: 'Alice', type: 'BBH', active: true }
+  const duplicate = { id: 'p2', name: 'Bob', type: 'BBH', active: true }
+  const [bbh] = computeGroupStats([
+    { id: 'g1', atBats: [{ batter: 'Alice', outcome: '1B' }] },
+    { id: 'g2', roster: [duplicate, { ...duplicate, id: 'p3', type: 'SBH' }],
+      atBats: [{ batter: 'Bob', outcome: '1B' }] },
+  ], [player])
+  expect(bbh).toMatchObject({ AB: 1, H: 1, inferredPlayers: 1, unclassifiedPlayers: 1 })
+})

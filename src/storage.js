@@ -36,6 +36,10 @@ export function saveRoster(roster) { set(K.ROSTER, roster) }
 
 export function addPlayer(name, type) {
   const roster = [...getRoster()]
+  name = name.trim()
+  if (roster.some(player => player.name.trim().toLowerCase() === name.toLowerCase())) {
+    throw new Error('A player with this name is already on the roster. Use their existing record or enter a distinct name.')
+  }
   const id = name.toLowerCase().replace(/\s+/g, '_') + '_' + Date.now()
   roster.push({ id, name, type, active: true })
   saveRoster(roster)
@@ -116,9 +120,28 @@ function withGame(game) {
 
 export function saveGame(game) { set(K.GAMES, withGame(game)) }
 
-export function finishGame(game) {
-  const current = getActiveGame()
-  if (current?.setup?.id && current.setup.id !== game.id) throw new Error('A different game is active.')
+export class ActiveGameChanged extends Error {
+  constructor() {
+    super('This game changed or was saved elsewhere. Reload to resume the latest saved game.')
+    this.name = 'ActiveGameChanged'
+  }
+}
+
+export function assertActiveGame(expected) {
+  const current = JSON.parse(localStorage.getItem(K.ACTIVE_GAME) || 'null')
+  if (JSON.stringify(current) !== JSON.stringify(expected)) throw new ActiveGameChanged()
+  return current
+}
+
+export function finishGame(game, expected) {
+  const current = JSON.parse(localStorage.getItem(K.ACTIVE_GAME) || 'null')
+  const completed = getGame(game.id)
+  if (!current && completed && JSON.stringify(completed) === JSON.stringify(game)) return
+  if (!current || (current.setup?.id && current.setup.id !== game.id) || completed) throw new ActiveGameChanged()
+  if (expected !== undefined) assertActiveGame(expected)
+  if (game.fixtureId != null && getGames().some(saved => saved.fixtureId != null && String(saved.fixtureId) === String(game.fixtureId))) {
+    throw new Error('This fixture already has a saved result.')
+  }
   atomicWrite({ [K.GAMES]: withGame(game), [K.ACTIVE_GAME]: null })
 }
 
@@ -139,7 +162,13 @@ export function deleteGame(id) {
 
 // ── Active game (in-progress) ─────────────────────────────────
 export function getActiveGame() { return get(K.ACTIVE_GAME, null) }
-export function setActiveGame(game) { set(K.ACTIVE_GAME, game) }
+export function setActiveGame(game, expected) {
+  if (expected !== undefined) {
+    assertActiveGame(expected)
+    if (game.setup?.id && getGame(game.setup.id)) throw new ActiveGameChanged()
+  }
+  set(K.ACTIVE_GAME, game)
+}
 export function clearActiveGame() { set(K.ACTIVE_GAME, null) }
 
 // ── Setup drafts (per-fixture; survive navigation; multiple may co-exist) ─
@@ -181,7 +210,7 @@ export function computeSeasonStats(gamesInput) {
         // fielding
         PO: 0, A: 0, E: 0,
         // pitch counts (only for PAs where count was tracked)
-        pitchPA: 0, totalPitches: 0, deepCounts: 0,
+        pitchPA: 0, totalPitches: 0, deepCounts: 0, pitchSimulatedPA: 0, pitchUnknownPA: 0,
       }
     }
     return stats[name]
@@ -204,12 +233,15 @@ export function computeSeasonStats(gamesInput) {
       if (outcome === 'K')   s.K++
       s.RBI += (ab.rbi || 0)
 
-      if (ab.finalBalls != null && ab.finalStrikes != null) {
+      if ((ab.pitchCountComplete === true || ab.simulatedPitchCount === true) &&
+          Number.isInteger(ab.finalBalls) && ab.finalBalls >= 0 && ab.finalBalls <= 3 &&
+          Number.isInteger(ab.finalStrikes) && ab.finalStrikes >= 0 && ab.finalStrikes <= 2) {
         const pitches = ab.finalBalls + ab.finalStrikes + 1
         s.pitchPA++
         s.totalPitches += pitches
         if (pitches >= 4) s.deepCounts++
-      }
+        if (ab.simulatedPitchCount === true) s.pitchSimulatedPA++
+      } else s.pitchUnknownPA++
     }
 
     const runs = runSummary(game)
@@ -373,7 +405,8 @@ export function computeSituationalStats(gamesInput) {
   let totalAB = 0, totalH = 0
   let rispAB = 0, rispH = 0
   let lobTotal = 0, lobGames = 0
-  let gidpCount = 0
+  let gidpCount = 0, gidpUnknownAB = 0
+  let rispEstimatedAB = 0, rispUnknownAB = 0, lobEstimatedHalves = 0
   const playerRisp = Object.create(null)
 
   function ensurePlayer(name) {
@@ -389,9 +422,12 @@ export function computeSituationalStats(gamesInput) {
       if (ab.isOpponent) return
 
       const prev = atBats[i - 1]
-      const basesBefore = (prev && prev.inning === ab.inning && prev.half === ab.half)
-        ? prev.bases
-        : [false, false, false]
+      const recordedBefore = Array.isArray(ab.basesBefore)
+      const basesBefore = recordedBefore
+        ? ab.basesBefore
+        : (prev && !prev.isOpponent && prev.inning === ab.inning && prev.half === ab.half)
+          ? prev.bases
+          : [false, false, false]
 
       const isAB = !['BB', 'HBP', 'SAC'].includes(ab.outcome)
       const isHit = ['1B', '2B', '3B', 'HR'].includes(ab.outcome)
@@ -399,6 +435,10 @@ export function computeSituationalStats(gamesInput) {
       if (isAB) {
         totalAB++
         if (isHit) totalH++
+        if (!recordedBefore) {
+          if (Array.isArray(basesBefore)) rispEstimatedAB++
+          else rispUnknownAB++
+        }
 
         if (basesBefore?.[1] || basesBefore?.[2]) {
           rispAB++
@@ -408,21 +448,32 @@ export function computeSituationalStats(gamesInput) {
         }
       }
 
+      if (ab.outcome === 'G' || ab.outcome === 'FC') {
+        if (Number.isInteger(ab.outsOnPlay)) {
+          if (ab.outsOnPlay >= 2) gidpCount++
+        } else {
+          const tagged = (game.playLog || []).some(play => play.type === 'putout' &&
+            !play.isOpponent && (play.doublePlay || play.triplePlay) && play.outCode === ab.outcome &&
+            play.batter === ab.batter && play.inning === ab.inning && play.half === ab.half)
+          if (tagged) gidpCount++
+          else gidpUnknownAB++
+        }
+      }
       lastOurAtBatByHalf[`${ab.inning}-${ab.half}`] = ab
     })
 
-    // Imported games can omit base snapshots. Keep their batting totals but
-    // only use recorded bases for situational stats.
-    const finalBaseStates = Object.values(lastOurAtBatByHalf)
-      .map(atBat => atBat.bases).filter(Array.isArray)
-    if (finalBaseStates.length > 0) lobGames++
-    for (const bases of finalBaseStates) lobTotal += bases.filter(Boolean).length
-
-    for (const play of (game.playLog || [])) {
-      if (play.type === 'putout' && (play.doublePlay || play.triplePlay) && play.batter) {
-        gidpCount++
+    // Prefer actual half-end states, which include changes made after the last
+    // at-bat. For old scorebooks the final at-bat can only provide an estimate.
+    const finalBaseStates = new Map(Object.entries(game.halfEndBases || {}))
+    for (const [halfKey, atBat] of Object.entries(lastOurAtBatByHalf)) {
+      if (!finalBaseStates.has(halfKey) && Array.isArray(atBat.bases)) {
+        finalBaseStates.set(halfKey, atBat.bases)
+        lobEstimatedHalves++
       }
     }
+    const baseStates = [...finalBaseStates.values()].filter(Array.isArray)
+    if (baseStates.length > 0) lobGames++
+    for (const bases of baseStates) lobTotal += bases.filter(Boolean).length
   }
 
   const fmtAvg = n => n.toFixed(3).replace(/^0/, '')
@@ -438,7 +489,7 @@ export function computeSituationalStats(gamesInput) {
       overallAvg: totalAB > 0 ? fmtAvg(totalH / totalAB) : '.000',
       lobTotal,
       lobPerGame: lobGames > 0 ? +(lobTotal / lobGames).toFixed(1) : 0,
-      gidpCount,
+      gidpCount, gidpUnknownAB, rispEstimatedAB, rispUnknownAB, lobEstimatedHalves,
     },
     players,
   }
@@ -527,24 +578,50 @@ function seasonRosterTypes(games, roster) {
 }
 
 export function computeGroupStats(gamesInput, roster = getRoster()) {
-  const typeMap = seasonRosterTypes(gamesInput ?? getGames(), roster)
-  const season = computeSeasonStats(gamesInput)
+  const games = gamesInput ?? getGames()
+  const groups = { BBH: { AB: 0, H: 0, BB: 0, HR: 0, RBI: 0, K: 0, players: new Set(), inferred: new Set() },
+                   SBH: { AB: 0, H: 0, BB: 0, HR: 0, RBI: 0, K: 0, players: new Set(), inferred: new Set() } }
+  const knownTypes = new Map()
+  const ambiguous = new Set()
+  for (const snapshot of [roster, ...games.map(game => game.roster || [])]) {
+    const seen = new Set()
+    for (const player of snapshot) {
+      if (seen.has(player.name)) ambiguous.add(player.name)
+      seen.add(player.name)
+      if (!knownTypes.has(player.name)) knownTypes.set(player.name, new Set())
+      knownTypes.get(player.name).add(player.type)
+    }
+  }
 
-  const groups = { BBH: { AB: 0, H: 0, BB: 0, HR: 0, RBI: 0, K: 0, players: 0 },
-                   SBH: { AB: 0, H: 0, BB: 0, HR: 0, RBI: 0, K: 0, players: 0 } }
-
-  for (const p of season) {
-    const type = typeMap.get(p.name)
-    if (!type || !groups[type]) continue
-    const g = groups[type]
-    g.AB  += p.AB;  g.H   += p.H;   g.BB  += p.BB
-    g.HR  += p.HR;  g.RBI += p.RBI; g.K   += p.K
-    g.players++
+  const unclassified = new Set()
+  for (const game of games) {
+    for (const player of computeSeasonStats([game])) {
+      const matches = (game.roster || []).filter(entry => entry.name === player.name)
+      const possibleTypes = knownTypes.get(player.name)
+      const inferred = matches.length === 0
+      const type = matches.length === 1 ? matches[0].type
+        : inferred && possibleTypes?.size === 1 && !ambiguous.has(player.name) ? [...possibleTypes][0] : null
+      if (!['BBH', 'SBH'].includes(type)) {
+        unclassified.add(player.name)
+        continue
+      }
+      const group = groups[type]
+      group.AB += player.AB
+      group.H += player.H
+      group.BB += player.BB
+      group.HR += player.HR
+      group.RBI += player.RBI
+      group.K += player.K
+      group.players.add(player.name)
+      if (inferred) group.inferred.add(player.name)
+    }
   }
 
   return Object.entries(groups).map(([type, g]) => ({
     type,
-    players: g.players,
+    players: g.players.size,
+    inferredPlayers: g.inferred.size,
+    unclassifiedPlayers: unclassified.size,
     AB:  g.AB,
     H:   g.H,
     HR:  g.HR,

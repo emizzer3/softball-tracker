@@ -114,3 +114,15 @@ it('offers manual copy if both sharing and clipboard fail', async () => {
   expect((await screen.findByRole('textbox', { name: 'Copy game report' })).value).toContain('Final: 5–8')
   expect(screen.queryByText('Copied!')).not.toBeInTheDocument()
 })
+
+it('draws the recorded walk award and marks legacy walks with unknown destinations', () => {
+  const game = { ...minimalGame, atBats: [
+    { ...minimalGame.atBats[0], outcome: 'BB', walkBase: 2 },
+    { ...minimalGame.atBats[2], outcome: 'BB', walkBase: 1 },
+    minimalGame.atBats[3],
+  ] }
+  render(<ScoresheetPage game={game} />)
+  expect(screen.getByRole('img', { name: 'Walk awarded second base' }).querySelectorAll('line[stroke="#f59e0b"]')).toHaveLength(2)
+  expect(screen.getByRole('img', { name: 'Walk awarded first base' }).querySelectorAll('line[stroke="#f59e0b"]')).toHaveLength(1)
+  expect(screen.getByRole('img', { name: 'Walk, awarded base unknown' })).toHaveTextContent('BB?')
+})

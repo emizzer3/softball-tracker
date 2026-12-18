@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { createActiveGame, restoreGame, score } from '../scoring'
+import { createActiveGame, currentFieldingLineup, restoreGame, score } from '../scoring'
+import { runSummary } from '../runs'
 
 const setup = {
   innings: 1, weAreHome: false, home: 'Home', away: 'Away',
@@ -31,7 +32,7 @@ it('undoes all edits without changing the previous inning scores or fielding log
   let game = play(start, 'HR')
   const original = reload(game)
   const edits = [
-    { type: 'rbi', delta: 1 }, { type: 'base', index: 1 },
+    { type: 'rbiRun' }, { type: 'base', index: 1 },
     { type: 'fielding', key: '1-top', assignments: { C: 'B' } },
     { type: 'runnerOut', index: 1, fielder: 'A' }, { type: 'error', fielder: 'B' },
     { type: 'end' },
@@ -163,10 +164,12 @@ it('prevents impossible pitch counts and caps manual RBIs at four', () => {
   expect(score(counted, { type: 'strike' })).toBe(counted)
   const strikeout = play(start, 'K')
   expect(score(strikeout, { type: 'rbi', delta: 1 })).toBe(strikeout)
+  expect(score(strikeout, { type: 'rbiRun' })).toBe(strikeout)
   const loaded = play(play(play(start, '1B'), '1B'), '1B')
   const grandSlam = play(loaded, 'HR')
   expect(grandSlam.gameState.atBats.at(-1).rbi).toBe(4)
   expect(score(grandSlam, { type: 'rbi', delta: 1 })).toBe(grandSlam)
+  expect(score(grandSlam, { type: 'rbiRun' })).toBe(grandSlam)
 })
 
 it('credits the displaced runners on a loaded BBH walk', () => {
@@ -200,4 +203,60 @@ it('scores a runner from third on an error without crediting the batter an RBI',
   expect(after.gameState.lastAction).toMatchObject({ code: 'E', batter: 'B', rbi: 0 })
   expect(undo(reload(after)).gameState).toEqual(reload(before).gameState)
   expect(redo(reload(undo(after)))).toEqual(reload(after))
+})
+
+it('changes RBI credit for an existing run without changing score, runners or recorded scorers', () => {
+  const before = play(play(start, '3B'), 'E')
+  const credited = score(reload(before), { type: 'rbi', delta: 1 })
+  expect(credited.gameState).toEqual({
+    ...before.gameState,
+    atBats: [before.gameState.atBats[0], { ...before.gameState.atBats[1], rbi: 1 }],
+    lastAction: { ...before.gameState.lastAction, rbi: 1 },
+  })
+  expect(score(credited, { type: 'rbi', delta: 1 })).toBe(credited)
+  expect(score(credited, { type: 'rbi', delta: -1 }).gameState).toEqual(before.gameState)
+  expect(undo(reload(credited)).gameState).toEqual(before.gameState)
+  expect(redo(reload(undo(credited))).gameState).toEqual(credited.gameState)
+})
+
+it('preserves legacy run evidence when decreasing and re-crediting an RBI', () => {
+  const current = play(play(start, '3B'), '1B')
+  const legacy = reload(current)
+  legacy.gameState.atBats.forEach(ab => delete ab.scorers)
+  const decreased = score(legacy, { type: 'rbi', delta: -1 })
+  expect(decreased.gameState.atBats[1]).toMatchObject({ runs: 1, rbi: 0 })
+  expect(runSummary({ ...legacy.gameState, weAreHome: false }).counts.get('A')).toBe(1)
+  expect(runSummary({ ...decreased.gameState, weAreHome: false })).toEqual(runSummary({ ...legacy.gameState, weAreHome: false }))
+  const restored = score(reload(decreased), { type: 'rbi', delta: 1 })
+  expect(restored.gameState.atBats[1]).toMatchObject({ runs: 1, rbi: 1 })
+  expect(restored.gameState.awayScore).toBe(1)
+})
+
+it('carries fielding positions through halves, substitutions, reload and undo', () => {
+  const homeSetup = { ...setup, innings: 3, weAreHome: true,
+    fieldingLineup: { C: 'A', P: 'B' } }
+  let active = createActiveGame(homeSetup)
+  active = score(active, { type: 'fielding', key: '1-top', assignments: { C: 'B', P: 'A' } })
+  active = play(active, 'K')
+  expect(active.gameState.playLog.at(-1)).toMatchObject({
+    type: 'putout', fielder: 'B', playId: active.gameState.atBats.at(-1).playId,
+  })
+  active = score(score(active, { type: 'out' }), { type: 'out' })
+  expect(currentFieldingLineup(homeSetup, active.gameState)).toEqual({ C: 'B', P: 'A' })
+  active = score(active, { type: 'sub', from: 'B', incoming: { name: 'C', type: 'SBH', active: true } })
+  expect(currentFieldingLineup(homeSetup, active.gameState)).toEqual({ C: 'C', P: 'A' })
+  expect(currentFieldingLineup(homeSetup, undo(active).gameState)).toEqual({ C: 'B', P: 'A' })
+  for (let i = 0; i < 3; i++) active = play(active, 'K')
+  active = restoreGame(homeSetup, JSON.parse(JSON.stringify(active)))
+  active = play(active, 'K')
+  expect(active.gameState.playLog.at(-1)).toMatchObject({ fielder: 'C', inning: 2, half: 'top' })
+  expect(active.gameState.playLog.at(-1).playId).not.toBe(active.gameState.playLog[0].playId)
+})
+
+it('respects a deliberately cleared fielding lineup', () => {
+  const homeSetup = { ...setup, weAreHome: true, fieldingLineup: { C: 'A' } }
+  let active = createActiveGame(homeSetup)
+  active = score(active, { type: 'fielding', key: '1-top', assignments: {} })
+  expect(currentFieldingLineup(homeSetup, active.gameState)).toEqual({})
+  expect(play(active, 'K').gameState.playLog).toEqual([])
 })

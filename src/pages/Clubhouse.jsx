@@ -32,8 +32,10 @@ export default function Clubhouse({ gamesOnly, onStart, onFixture, onStats, onTe
   const active = getActiveGame()
   const drafts = getAllSetupDrafts()
   const today = new Date().toLocaleDateString('sv-SE')
-  const schedule = getSchedule().filter(g => g.date >= today).sort((a,b) => a.date.localeCompare(b.date))
   const games = getGames().reverse().sort((a,b) => (b.date || '').localeCompare(a.date || ''))
+  const completedFixtures = new Set(games.map(game => game.fixtureId).filter(id => id != null).map(String))
+  const schedule = getSchedule().filter(g => g.date >= today && !completedFixtures.has(String(g.id)))
+    .sort((a,b) => a.date.localeCompare(b.date))
   const record = getSeasonRecord()
   const players = getRoster().filter(p => p.active).length
   const state = active?.gameState

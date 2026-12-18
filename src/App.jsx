@@ -3,7 +3,7 @@ import { betaCloudEnabled, flushBetaActivity, queueBetaActivity } from './betaAc
 import { newBetaPractice, sampleSeason, webBetaEnabled } from './webBeta'
 import { atomicWrite } from './persistence'
 import { createActiveGame } from './scoring'
-import { getQueue, getConflicts } from './outbox'
+import { getQueue, getConflicts, getRecoveryCount } from './outbox'
 import { useState, useEffect } from 'react'
 import AdminPage from './pages/AdminPage'
 import GameSetupPage from './pages/GameSetupPage'
@@ -16,7 +16,8 @@ import TeamAccessPage, { TeamMembershipForm } from './pages/TeamAccessPage'
 import { teamAuthEnabled } from './teamAccess'
 import CloudConnectPage from './pages/CloudConnectPage'
 import ViewerPage from './pages/ViewerPage'
-import { beginGame, getActiveGame, finishGame, saveSetupDraft, getSetupDraft, getTeamConfig, setTeamConfig, getDivision } from './storage'
+import SyncRecovery from './components/SyncRecovery'
+import { ActiveGameChanged, assertActiveGame, beginGame, getActiveGame, finishGame, getGames, saveSetupDraft, getSetupDraft, getTeamConfig, setTeamConfig, getDivision } from './storage'
 import { pullAllData, flushQueue, loadViewerData } from './sync'
 import Clubhouse from './pages/Clubhouse'
 import { House, CalendarDays, ChartNoAxesCombined, UsersRound, Diamond } from 'lucide-react'
@@ -64,6 +65,8 @@ function ScoringApp({ secureCloud }) {
 
   const [isOnline, setIsOnline] = useState(() => navigator.onLine)
   const [syncNotice, setSyncNotice] = useState('')
+  const [syncConflicts, setSyncConflicts] = useState([])
+  const [hasRecoveries, setHasRecoveries] = useState(false)
   const [saveError, setSaveError] = useState('')
   const teamId = secureCloud ? secureCloud.access?.teamId : getTeamConfig()?.teamId
   const requiresAuth = Boolean(secureCloud)
@@ -80,10 +83,12 @@ function ScoringApp({ secureCloud }) {
     const cloud = teamId && teamId !== 'local'
     function status() {
       if (disposed) return
-      const conflicts = getConflicts(teamId)
-      const count = getQueue(teamId).length
+      const conflicts = cloud ? getConflicts(teamId) : []
+      const count = cloud ? getQueue(teamId).length : 0
+      setSyncConflicts(conflicts)
+      setHasRecoveries(cloud ? Boolean(getRecoveryCount(teamId)) : false)
       setSyncNotice(conflicts.length
-        ? 'Cloud conflict. Local changes kept. Export a backup before switching teams.'
+        ? 'Different versions found. Your device changes are kept. Review or export the conflict before switching teams.'
         : count ? 'Saved on this device. Cloud update pending.' : '')
     }
     async function retry(refresh) {
@@ -103,6 +108,7 @@ function ScoringApp({ secureCloud }) {
     function online() { setIsOnline(true); retry(true) }
     function offline() { setIsOnline(false) }
     function failed() { setSaveError('Save failed. Check available space before retrying.') }
+    status()
     if (cloud && navigator.onLine) retry(true)
     const interval = cloud && setInterval(() => {
       if (navigator.onLine && getQueue(teamId).length) retry(true)
@@ -255,6 +261,12 @@ function ScoringApp({ secureCloud }) {
   }
 
   function handleFixtureSetup(fixture) {
+    const completed = getGames().find(game => game.fixtureId != null && String(game.fixtureId) === String(fixture.id))
+    if (completed) {
+      setFinishedGame(completed)
+      setPage(P.SCORESHEET)
+      return
+    }
     // Each fixture gets its own draft slot so multiple games can be staged
     const key = `fixture-${fixture.id}`
     setDraftKey(key)
@@ -290,6 +302,10 @@ function ScoringApp({ secureCloud }) {
       setSaveError('Resume the game already in progress before starting another.')
       return
     }
+    if (setup.fixtureId != null && getGames().some(game => game.fixtureId != null && String(game.fixtureId) === String(setup.fixtureId))) {
+      setSaveError('This fixture already has a saved result.')
+      return
+    }
     const snapshot = createActiveGame(setup)
     try { beginGame(snapshot, draftKey) } catch { return }
     setCurrentSetup(setup)
@@ -320,7 +336,7 @@ function ScoringApp({ secureCloud }) {
     }
   }
 
-  function handleGameEnd(completedGame) {
+  function handleGameEnd(completedGame, expected) {
     // Determine W/L/D from our perspective
     const { homeScore, awayScore, weAreHome } = completedGame
     const ourScore  = weAreHome !== false ? homeScore : awayScore
@@ -329,11 +345,12 @@ function ScoringApp({ secureCloud }) {
     const gameWithResult = { ...completedGame, result }
     try {
       if (betaCloudEnabled && teamId && gameWithResult.practice && gameWithResult.betaSubmission) {
+        assertActiveGame(expected)
         if (getActiveGame()?.setup?.id !== gameWithResult.id) throw new Error('A different game is active.')
         atomicWrite({ sft_active_game: null, sft_beta_last_practice: gameWithResult }, { sync: false })
         setPracticeShare('')
       } else {
-        finishGame(gameWithResult)
+        finishGame(gameWithResult, expected)
         if (betaCloudEnabled && teamId && !gameWithResult.practice) {
           try {
             queueBetaActivity(teamId, 'game_saved')
@@ -343,8 +360,10 @@ function ScoringApp({ secureCloud }) {
           }
         }
       }
-    } catch {
-      setSaveError('Game could not be finalised. Keep this screen open and retry.')
+    } catch (error) {
+      setSaveError(error instanceof ActiveGameChanged
+        ? error.message
+        : 'Game could not be finalised. Keep this screen open and retry.')
       return
     }
     setFinishedGame(gameWithResult)
@@ -366,9 +385,9 @@ function ScoringApp({ secureCloud }) {
       setCurrentSetup(fresh.setup)
       setSavedState(fresh)
       setPage(P.TRACKER)
-    } else if (currentSetup) {
-      setPage(P.TRACKER)
     } else {
+      setCurrentSetup(null)
+      setSavedState(null)
       setDraftKey('default')
       setPage(P.SETUP)
     }
@@ -379,9 +398,19 @@ function ScoringApp({ secureCloud }) {
       {saveError && <div role="alert" className="bg-red-100 text-red-900 p-2">
         {saveError} <button className="underline" onClick={() => setSaveError('')}>Dismiss</button>
       </div>}
-      {isOnline && syncNotice && <div role="status" className="bg-amber-100 text-amber-950 p-2 text-sm">
+      {syncNotice && (isOnline || syncConflicts.length > 0) && <div role="status" className="bg-amber-100 text-amber-950 p-2 text-sm">
         {syncNotice}
       </div>}
+      {(syncConflicts.length > 0 || (page === P.HOME && hasRecoveries)) && (
+        <SyncRecovery key={teamId} teamId={teamId} conflicts={syncConflicts}
+          onChange={() => {
+            const conflicts = getConflicts(teamId)
+            setSyncConflicts(conflicts)
+            setHasRecoveries(Boolean(getRecoveryCount(teamId)))
+            setSyncNotice(conflicts.length ? 'Different versions found. Your device changes are kept.'
+              : getQueue(teamId).length ? 'Saved on this device. Cloud update pending.' : '')
+          }} />
+      )}
       {!isOnline && (
         <div className="bg-amber-100 text-amber-950 text-xs text-center py-1 font-semibold">
           Offline — cloud sync unavailable
@@ -417,7 +446,8 @@ function ScoringApp({ secureCloud }) {
         </div>}
         <AdminPage onBack={() => setPage(P.HOME)} secureCloud={Boolean(secureCloud)} requirePin={!isCloudAdmin} />
       </>}
-      {page === P.SETUP      && <GameSetupPage draftKey={draftKey} onStart={handleGameStart} onBack={() => setPage(P.HOME)} />}
+      {page === P.SETUP      && <GameSetupPage draftKey={draftKey} canRememberTournament={canManage}
+        onStart={handleGameStart} onBack={() => setPage(P.HOME)} />}
       {page === P.TRACKER    && currentSetup && (
         <TrackerPage setup={currentSetup} savedState={savedState} onEnd={handleGameEnd} onBack={() => setPage(P.HOME)} />
       )}

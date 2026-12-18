@@ -31,7 +31,7 @@ function SprayChart({ atBats, highlightBatter }) {
 }
 
 // Outcome codes → how many bases the batter reached (for diamond fill)
-const BASES_REACHED = { '1B': 1, '2B': 2, '3B': 3, 'HR': 4, 'BB': 1, 'HBP': 1, 'E': 1, 'FC': 1 }
+const BASES_REACHED = { '1B': 1, '2B': 2, '3B': 3, 'HR': 4, 'HBP': 1, 'E': 1, 'FC': 1 }
 
 
 // Colours for outcome labels on the scoresheet
@@ -43,8 +43,12 @@ const CODE_COLOR = {
 }
 
 // Small SVG diamond showing which bases were reached
-function DiamondCell({ outcome, rbi }) {
-  const bases = BASES_REACHED[outcome] || 0
+function DiamondCell({ outcome, rbi, walkBase }) {
+  const knownWalk = walkBase === 1 || walkBase === 2
+  const bases = outcome === 'BB' ? (knownWalk ? walkBase : 1) : BASES_REACHED[outcome] || 0
+  const walkLabel = outcome === 'BB'
+    ? (knownWalk ? `Walk awarded ${walkBase === 2 ? 'second' : 'first'} base` : 'Walk, awarded base unknown')
+    : undefined
   const s = 36
   const cx = s / 2, cy = s / 2, r = s * 0.38
   const pts = {
@@ -62,7 +66,7 @@ function DiamondCell({ outcome, rbi }) {
 
   return (
     <div className="flex flex-col items-center">
-      <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`}>
+      <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} role={walkLabel ? "img" : undefined} aria-label={walkLabel}>
         {segments.map(([from, to, filled], i) => (
           <line key={i}
             x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]}
@@ -77,7 +81,7 @@ function DiamondCell({ outcome, rbi }) {
           fontSize={bases === 0 ? 9 : 7}
           fontWeight="700"
           fill={CODE_COLOR[outcome] || '#374151'}>
-          {outcome}
+          {outcome === 'BB' && !knownWalk ? 'BB?' : outcome}
         </text>
         {/* RBI dot */}
         {rbi > 0 && <circle cx={pts.second[0]} cy={pts.second[1]} r={4} fill="#f59e0b" />}
@@ -259,7 +263,7 @@ export default function ScoresheetPage({ game, onHome, onSummary }) {
                     return (
                       <td key={inning} className="px-0.5 py-1 text-center align-middle">
                         {abs.length > 0
-                          ? abs.map(ab => <DiamondCell key={ab.id} outcome={ab.outcome} rbi={ab.rbi || 0} />)
+                          ? abs.map(ab => <DiamondCell key={ab.id} outcome={ab.outcome} walkBase={ab.walkBase} rbi={ab.rbi || 0} />)
                           : <EmptyCell />
                         }
                       </td>

@@ -30,7 +30,49 @@ export function exportAllData() {
 }
 
 const credit = name => name === null || text(name)
-const validPlay = play => object(play) && (play.scorers === undefined || list(play.scorers, credit))
+const validPlay = play => object(play) && (play.scorers === undefined || list(play.scorers, credit)) &&
+  ['batter', 'outcome', 'half', 'fielder', 'assister', 'player', 'type', 'out'].every(field =>
+    play[field] == null || typeof play[field] === 'string') &&
+  ['inning', 'rbi', 'finalBalls', 'finalStrikes'].every(field => play[field] == null || Number.isFinite(play[field])) &&
+  (play.bases == null || (list(play.bases, value => typeof value === 'boolean') && play.bases.length === 3)) &&
+  (play.hitLocation == null || (object(play.hitLocation) &&
+    Number.isFinite(play.hitLocation.x) && Number.isFinite(play.hitLocation.y)))
+const unknownDate = date => date == null || (typeof date === 'string' && !date.trim())
+const validDate = date => {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(date)) return false
+  const day = date.slice(0, 10)
+  const parsed = new Date(day)
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day &&
+    Number.isFinite(Date.parse(date))
+}
+const optional = (value, valid) => value == null || valid(value)
+const names = value => list(value, text)
+const assignments = value => object(value) && Object.values(value).every(text)
+const validScore = score => object(score) &&
+  ['home', 'away'].every(side => optional(score[side], Number.isFinite))
+
+function validateCompletedGame(game) {
+  const checks = {
+    date: value => unknownDate(value) || validDate(value),
+    atBats: value => list(value, validPlay),
+    playLog: value => optional(value, rows => list(rows, validPlay)),
+    roster: value => optional(value, rows => list(rows, player)),
+    battingOrder: value => optional(value, names),
+    inningScores: value => optional(value, rows => list(rows, validScore)),
+    fieldingLineup: value => optional(value, assignments),
+    playerPositions: value => optional(value, assignments),
+    fieldingLog: value => optional(value, log => object(log) && Object.values(log).every(assignments)),
+  }
+  for (const field of ['home', 'away', 'gameType', 'tournamentName', 'result']) {
+    checks[field] = value => optional(value, v => typeof v === 'string')
+  }
+  for (const field of ['homeScore', 'awayScore', 'innings']) {
+    checks[field] = value => optional(value, Number.isFinite)
+  }
+  for (const [field, check] of Object.entries(checks)) {
+    if (!check(game[field])) throw new Error('Invalid game ' + game.id + ': ' + field)
+  }
+}
 
 function validateActive(active, roster) {
   const setup = active?.setup
@@ -57,11 +99,11 @@ function validateActive(active, roster) {
 
 function prepare(data, rollback = false) {
   if (![1, 2].includes(data?.version)) throw new Error('Unsupported backup version')
-  if (!records(data.roster, player) || !records(data.games, game =>
-    text(game.date) && list(game.atBats, validPlay) && list(game.playLog ?? [], object)) ||
+  if (!records(data.roster, player) || !records(data.games, () => true) ||
     (data.teamConfig != null && !object(data.teamConfig))) {
     throw new Error('Invalid roster, games or team details. Check for duplicate IDs.')
   }
+  for (const game of data.games) validateCompletedGame(game)
   const checks = {
     teams: rows => list(rows, text), tournaments: rows => list(rows, text),
     division: v => typeof v === 'string',
@@ -92,7 +134,9 @@ function prepare(data, rollback = false) {
   const entries = {}
   for (const [field, key] of Object.entries(fields)) {
     if (data.version === 1 && ['activeGame', 'drafts'].includes(field)) continue
-    if (Object.hasOwn(data, field)) entries[key] = data[field]
+    if (Object.hasOwn(data, field)) entries[key] = field === 'games'
+      ? data.games.map(game => unknownDate(game.date) ? { ...game, date: '' } : game)
+      : data[field]
   }
   return entries
 }
@@ -102,6 +146,7 @@ export function previewImport(data) {
   return {
     team: text(data.teamConfig?.name) ? data.teamConfig.name : 'Unidentified legacy team',
     players: data.roster.length, games: data.games.length,
+    undatedGames: data.games.filter(game => unknownDate(game.date)).length,
     active: data.version === 2 && !!data.activeGame,
     drafts: data.version === 2 ? Object.keys(data.drafts).length : null,
   }

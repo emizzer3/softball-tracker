@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { RotateCcw, ChevronDown, ChevronUp } from 'lucide-react'
-import { canIncreaseRbi } from '../scoring'
+import { canAddRunWithRbi, canIncreaseRbi } from '../scoring'
 
 // Outcome colour map for the last-play card
 const OUTCOME_META = {
@@ -18,18 +18,19 @@ const OUTCOME_META = {
   'SAC': { label: 'Sacrifice',        bg: 'bg-gray-50',   border: 'border-gray-300',  text: 'text-gray-600'  },
 }
 
-export default function LastPlayCard({ action, atBats, playLog, onUndo, onEditRbi = null }) {
+export default function LastPlayCard({ action, atBats, playLog, onUndo, onEditRbi = null, onAddRbiRun = null }) {
   const [expanded, setExpanded] = useState(false)
   const meta = OUTCOME_META[action.code] || { label: action.code, bg: 'bg-gray-50', border: 'border-gray-200', text: 'text-gray-700' }
+  const latest = atBats?.at(-1)
   const isOut = ['K','F','G','FC','SAC'].includes(action.code)
 
-  // Build the chronological history. At-bats are timestamped via id (Date.now).
-  // Newest first.
-  const history = [...(atBats || [])].sort((a, b) => b.id - a.id)
-  // Build putout/error lookup keyed by batter+inning+half for fielding annotation
-  const putoutFor = ab => (playLog || []).find(p =>
-    p.type === 'putout' && p.batter === ab.batter && p.inning === ab.inning && p.half === ab.half
-  )
+  // Saved at-bats are ordered chronologically, newest first for display.
+  const history = [...(atBats || [])].reverse()
+  // Only annotate the plate appearance whose credit was recorded with it.
+  const putoutsFor = ab => ab?.playId
+    ? (playLog || []).filter(p => p.type === 'putout' && p.playId === ab.playId)
+    : []
+  const latestPutouts = putoutsFor(latest)
 
   return (
     <div className={`rounded-lg border-l-4 ${meta.border} ${meta.bg} mb-3`}>
@@ -49,13 +50,13 @@ export default function LastPlayCard({ action, atBats, playLog, onUndo, onEditRb
                       onClick={() => onEditRbi(-1)}
                       disabled={action.rbi <= (action.code === 'HR' ? 1 : 0)}
                       className="text-amber-500 hover:text-amber-800 font-black leading-none px-0.5"
-                      title="Decrease RBI"
+                      title="Decrease RBI" aria-label="Remove RBI credit only"
                     >−</button>
                     <button
                       onClick={() => onEditRbi(+1)}
-                      disabled={!canIncreaseRbi({ outcome: action.code, rbi: action.rbi })}
+                      disabled={!canIncreaseRbi(latest)}
                       className="text-amber-500 hover:text-amber-800 font-black leading-none px-0.5"
-                      title="Increase RBI"
+                      title="Increase RBI" aria-label="Credit RBI for existing run"
                     >+</button>
                   </>
                 )}
@@ -63,6 +64,16 @@ export default function LastPlayCard({ action, atBats, playLog, onUndo, onEditRb
             )}
           </div>
 
+          {onEditRbi && (
+            <div className="mt-2 text-xs text-gray-600">
+              RBI +/− adjusts credit for runs already scored.
+              {canAddRunWithRbi(latest) && onAddRbiRun && (
+                <button type="button" className="btn btn-outline btn-sm block mt-1" onClick={onAddRbiRun}>
+                  Add missed run + RBI
+                </button>
+              )}
+            </div>
+          )}
           {isOut && (
             <div className="mt-1 text-xs text-gray-500 flex items-center gap-1.5 flex-wrap">
               {action.autoFielder ? (
@@ -85,6 +96,16 @@ export default function LastPlayCard({ action, atBats, playLog, onUndo, onEditRb
                 </>
               ) : (
                 <span className="italic text-gray-400">Fielding not recorded</span>
+              )}
+            </div>
+          )}
+          {isOut && latest?.isOpponent && latest.playId && (
+            <div className="mt-1 text-xs text-gray-500">
+              {latestPutouts.slice(1).map((po, index) => (
+                <div key={index}>PO {po.fielder}{po.assister ? ` · A ${po.assister}` : ''}</div>
+              ))}
+              {latestPutouts.length < latest.outsOnPlay && (
+                <div>{latestPutouts.length} of {latest.outsOnPlay} putouts credited</div>
               )}
             </div>
           )}
@@ -112,9 +133,9 @@ export default function LastPlayCard({ action, atBats, playLog, onUndo, onEditRb
           <ul className="divide-y divide-gray-100">
             {history.map(ab => {
               const m = OUTCOME_META[ab.outcome] || { text: 'text-gray-700' }
-              const po = putoutFor(ab)
+              const putouts = putoutsFor(ab)
               return (
-                <li key={ab.id} className="px-3 py-1.5 text-xs flex items-center gap-2">
+                <li key={ab.playId ?? ab.id} className="px-3 py-1.5 text-xs flex items-center gap-2">
                   <span className="text-gray-400 font-mono text-[10px] w-12 shrink-0">
                     {ab.inning}{ab.half === 'top' ? '▲' : '▼'}
                   </span>
@@ -125,9 +146,9 @@ export default function LastPlayCard({ action, atBats, playLog, onUndo, onEditRb
                       {ab.rbi} RBI
                     </span>
                   )}
-                  {po && (
-                    <span className="text-[10px] text-gray-400 shrink-0">
-                      {po.fielder}{po.assister ? `·${po.assister}` : ''}
+                  {putouts.length > 0 && (
+                    <span className="text-[10px] text-gray-500 shrink-0">
+                      {putouts.map(po => [po.fielder, po.assister].filter(Boolean).join(' · ')).join(', ')}
                     </span>
                   )}
                 </li>

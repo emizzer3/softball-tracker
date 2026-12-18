@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { openStorage } from '../persistence'
-import { beginGame, finishGame, getActiveGame, getGames, getAllSetupDrafts, saveSetupDraft, setTeamConfig } from '../storage'
+import { beginGame, finishGame, getActiveGame, getGames, getAllSetupDrafts, saveSetupDraft, setTeamConfig, setActiveGame } from '../storage'
 import { createActiveGame } from '../scoring'
 import { getQueue } from '../outbox'
 
@@ -31,6 +31,19 @@ it('persists before the first pitch and only removes the chosen draft', () => {
   finishGame(completed)
   expect(getGames()).toEqual([completed])
   expect(getActiveGame()).toBeNull()
+})
+
+it('rejects stale edits and stale finalisation without overwriting current plays', () => {
+  beginGame(initial)
+  const fromOtherTab = { ...initial, gameState: { ...initial.gameState, awayScore: 1 } }
+  setActiveGame(fromOtherTab, initial)
+  expect(() => setActiveGame({ ...initial, gameState: { ...initial.gameState, homeScore: 1 } }, initial)).toThrow(/changed/)
+  expect(() => finishGame(completed, initial)).toThrow(/changed/)
+  expect(getActiveGame()).toEqual(fromOtherTab)
+  finishGame({ ...completed, awayScore: 1 }, fromOtherTab)
+  expect(() => setActiveGame(initial, null)).toThrow(/changed/)
+  expect(() => finishGame(completed)).toThrow(/changed/)
+  expect(getGames()).toEqual([{ ...completed, awayScore: 1 }])
 })
 
 it('recovers both collections and pending writes after interruption during finalisation', () => {

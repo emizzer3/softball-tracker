@@ -60,3 +60,40 @@ it('rejects cross-team and unidentified restores on connected devices', () => {
   expect(() => importAllData(legacy)).toThrow(/cloud team/)
   expect(() => importAllData({ ...legacy, teamConfig: { teamId: 'other' } })).toThrow(/cloud team/)
 })
+
+it('keeps games with historical unknown dates through preview, export and restore', () => {
+  const games = [
+    { id: 1, date: '', atBats: [] },
+    { id: 2, atBats: [] },
+    { id: 3, date: null, atBats: [] },
+    { id: 4, date: '2025-04-03', atBats: [] },
+  ]
+  const data = { ...legacy, games }
+  expect(previewImport(data).undatedGames).toBe(3)
+  expect(localStorage.getItem('sft_games')).toBeNull()
+  importAllData(data)
+  const restored = exportAllData()
+  expect(restored.games.map(game => game.date)).toEqual(['', '', '', '2025-04-03'])
+  expect(previewImport(restored).undatedGames).toBe(3)
+  importAllData(restored)
+  expect(exportAllData().games).toEqual(restored.games)
+})
+
+it.each([
+  ['roster', {}], ['roster', [null]], ['battingOrder', {}],
+  ['battingOrder', [null]], ['inningScores', {}], ['date', '2025-02-30'],
+  ['fieldingLog', []], ['atBats', [{ batter: {}, outcome: '1B' }]],
+])('rejects an invalid nested game field %s with record and field information', (field, value) => {
+  const games = [{ id: 'bad-game', date: '2025-01-01', atBats: [], [field]: value }]
+  const data = { ...legacy, games }
+  expect(() => previewImport(data)).toThrow('Invalid game bad-game: ' + field)
+  expect(() => importAllData(data)).toThrow('Invalid game bad-game: ' + field)
+  expect(localStorage.getItem('sft_games')).toBeNull()
+})
+
+it('preserves historical players who share a name as separate records', () => {
+  const duplicates = [roster[0], { ...roster[1], name: roster[0].name }]
+  const games = [{ id: 'historical', date: '2025-02-01', roster: duplicates, atBats: [] }]
+  importAllData({ ...legacy, roster: duplicates, games })
+  expect(exportAllData()).toMatchObject({ roster: duplicates, games })
+})

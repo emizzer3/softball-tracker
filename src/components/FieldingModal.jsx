@@ -1,10 +1,8 @@
 import { useState } from 'react'
 
 // Fielding positions modal — defaults to game setup lineup, lets you update mid-game
-export default function FieldingModal({ battingOrder, setupLineup, existing, inningKey, positions, onSave, onClose }) {
-  // Use this inning's saved positions if any, otherwise fall back to the game setup lineup
-  const defaults = Object.keys(existing).length > 0 ? existing : setupLineup
-  const [assignments, setAssignments] = useState({ ...defaults })
+export default function FieldingModal({ battingOrder, existing, inningKey, positions, onSave, onClose }) {
+  const [assignments, setAssignments] = useState({ ...existing })
 
   function assign(pos, player) {
     setAssignments(prev => {
@@ -34,6 +32,7 @@ export default function FieldingModal({ battingOrder, setupLineup, existing, inn
               <span className="w-8 text-xs font-bold text-gray-500 shrink-0">{pos}</span>
               <select
                 className="input text-sm py-1 flex-1"
+                aria-label={pos + " position"}
                 value={assignments[pos] || ''}
                 onChange={e => assign(pos, e.target.value)}
               >

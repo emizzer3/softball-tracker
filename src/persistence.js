@@ -76,6 +76,9 @@ export function atomicWrite(entries, { sync = true } = {}) {
       throw error
     }
     if (dirty.length) window.dispatchEvent(new Event('softball-pending'))
+    if (changed.some(([key]) => key === 'sft_games' || key === 'sft_roster')) {
+      window.dispatchEvent(new Event('softball-data-changed'))
+    }
   } catch (error) {
     window.dispatchEvent(new Event('softball-save-failed'))
     throw error

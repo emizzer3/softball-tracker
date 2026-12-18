@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { saveGame, computeSituationalStats } from '../storage'
+import { saveGame, computeSituationalStats, computeSeasonStats } from '../storage'
+import { createActiveGame, score } from '../scoring'
 
 beforeEach(() => localStorage.clear())
 
@@ -147,8 +148,65 @@ describe('computeSituationalStats — empty state', () => {
     const { team, players } = computeSituationalStats()
     expect(team).toEqual({
       rispAB: 0, rispH: 0, rispAvg: '.000', overallAvg: '.000',
-      lobTotal: 0, lobPerGame: 0, gidpCount: 0,
+      lobTotal: 0, lobPerGame: 0, gidpCount: 0, gidpUnknownAB: 0, rispEstimatedAB: 0, rispUnknownAB: 0, lobEstimatedHalves: 0,
     })
     expect(players).toEqual([])
+  })
+})
+
+const setup = { innings: 7, weAreHome: false, battingOrder: ['Alice', 'Bob'],
+  roster: [{ name: 'Alice', type: 'BBH' }, { name: 'Bob', type: 'SBH' }], home: 'Home', away: 'Away' }
+function completed(active) {
+  return { ...active.setup, ...active.gameState }
+}
+it('uses actual bases before the play, and actual bases after a final runner out', () => {
+  let active = createActiveGame(setup)
+  active = score(active, { type: 'outcome', code: '1B' })
+  active = score(active, { type: 'base', index: 1, player: 'Alice', occupied: true })
+  active = score(active, { type: 'outcome', code: 'K' })
+  active = score(active, { type: 'outcome', code: 'K' })
+  active = score(active, { type: 'runnerOut', index: 1 })
+  expect(active.gameState.halfEndBases).toEqual({ '1-top': [false, false, false] })
+  const { team } = computeSituationalStats([completed(active)])
+  expect(team).toMatchObject({ rispAB: 2, rispH: 0, rispEstimatedAB: 0, lobTotal: 0, lobEstimatedHalves: 0 })
+})
+
+it('captures the scoring change between the final at-bat and ending a timed game', () => {
+  let active = createActiveGame(setup)
+  active = score(active, { type: 'outcome', code: '3B' })
+  active = score(active, { type: 'run', index: 2 })
+  active = score(active, { type: 'end' })
+  expect(computeSituationalStats([completed(active)]).team).toMatchObject({ lobTotal: 0, lobEstimatedHalves: 0 })
+})
+
+it('counts our ground-ball double play and excludes opponent putouts', () => {
+  let active = createActiveGame(setup)
+  active = score(active, { type: 'outcome', code: '1B' })
+  active = score(active, { type: 'outcome', code: 'G', doublePlay: true })
+  active = score(active, { type: 'outcome', code: 'K' })
+  active = score(active, { type: 'outcome', code: '1B' })
+  active = score(active, { type: 'outcome', code: 'G', doublePlay: true,
+    extraPlayLog: [{ type: 'putout', batter: 'Home', inning: 1, half: 'bottom', outCode: 'G', doublePlay: true }] })
+  expect(computeSituationalStats([completed(active)]).team).toMatchObject({ gidpCount: 1, gidpUnknownAB: 0 })
+})
+
+it('excludes partial and legacy counts, and counts explicit full and simulated pitches', () => {
+  let active = createActiveGame(setup)
+  active = score(active, { type: 'outcome', code: '1B' }) // direct, unknown count
+  active = score(active, { type: 'ball' })
+  active = score(active, { type: 'outcome', code: 'K' }) // partial
+  active = score(active, { type: 'trackPitches', enabled: true })
+  for (let i = 0; i < 3; i++) active = score(active, { type: 'ball' })
+  active = score(active, { type: 'outcome', code: 'BB', terminalPitch: 'ball' })
+  const game = completed(active)
+  game.atBats = [...game.atBats,
+    { batter: 'Alice', outcome: '1B', finalBalls: 1, finalStrikes: 1 }, // legacy
+    { batter: 'Alice', outcome: '1B', finalBalls: 1, finalStrikes: 1, simulatedPitchCount: true },
+  ]
+  expect(computeSeasonStats([game]).find(p => p.name === 'Alice')).toMatchObject({
+    pitchPA: 2, pitchSimulatedPA: 1, pitchUnknownPA: 2, PPerPA: '3.5', DeepPct: '50',
+  })
+  expect(computeSeasonStats([game]).find(p => p.name === 'Bob')).toMatchObject({
+    pitchPA: 0, pitchUnknownPA: 1, PPerPA: null,
   })
 })

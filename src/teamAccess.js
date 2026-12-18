@@ -1,5 +1,5 @@
 import { getSupabase, pullAllData } from './sync'
-import { getTeamConfig } from './storage'
+import { getTeamConfig, setTeamConfig } from './storage'
 
 export const teamAuthEnabled = import.meta.env.VITE_TEAM_AUTH === 'true'
 
@@ -54,7 +54,13 @@ export async function bindTeam(team) {
   }
   const memberships = await listMemberships(team.cloudUserId)
   const confirmed = memberships.find(row => row.teamId === team.teamId)
-  if (!confirmed || confirmed.role === 'viewer') throw new Error('This account cannot score for this team.')
+  if (current?.teamId === team.teamId && current.cloudUserId === team.cloudUserId) {
+    localStorage.removeItem('sft_cloud_device_access')
+    setTeamConfig({ ...current, role: confirmed?.role ?? null })
+  }
+  if (!confirmed || !['owner', 'manager', 'scorer'].includes(confirmed.role)) {
+    throw new Error('This account cannot score for this team.')
+  }
   await pullAllData(confirmed.teamId, { config: confirmed })
   return confirmed
 }

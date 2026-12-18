@@ -3,7 +3,7 @@ import SeasonFilters from '../components/SeasonFilters'
 import { filterSeasonGames } from '../seasonFilters'
 import './season.css'
 import FieldSurface from '../components/FieldSurface'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Trophy, Calendar, Home, Trash2, BookOpen, X } from 'lucide-react'
 import PlayerCardModal, { CardFront } from '../components/PlayerCardModal'
 import { getGames, computeSeasonStats, computePlayerGameLog, deleteGame, getRoster, getSeasonRecord, computeRunsPerGame, computeGroupStats, computeSituationalStats, computePlayerCard } from '../storage'
@@ -239,6 +239,19 @@ function SprayDiamond({ dots, label, highlightBatter, onDotTap, selectedIdx }) {
 export default function SeasonStatsPage({ onHome, onViewGame, viewerData }) {
   const readOnly = Boolean(viewerData)
   const [localGames, setGames] = useState(() => readOnly ? [] : getGames())
+  useEffect(() => {
+    if (readOnly) return
+    const refresh = () => setGames(getGames())
+    const refreshOtherTab = event => {
+      if (event.key === 'sft_games' || event.key === 'sft_roster') refresh()
+    }
+    window.addEventListener('softball-data-changed', refresh)
+    window.addEventListener('storage', refreshOtherTab)
+    return () => {
+      window.removeEventListener('softball-data-changed', refresh)
+      window.removeEventListener('storage', refreshOtherTab)
+    }
+  }, [readOnly])
   const allGames = readOnly ? (viewerData.sft_games ?? []) : localGames
   const roster = readOnly ? (viewerData.sft_roster ?? []) : getRoster()
   const [year, setYear] = useState('')
@@ -379,7 +392,9 @@ export default function SeasonStatsPage({ onHome, onViewGame, viewerData }) {
               {/* BBH vs SBH comparison */}
               {(() => {
                 const groups = computeGroupStats(games, roster)
-                if (groups.every(g => g.players === 0)) return null
+                const inferredPlayers = groups.reduce((total, group) => total + (group.inferredPlayers || 0), 0)
+                const unclassifiedPlayers = groups[0]?.unclassifiedPlayers || 0
+                if (groups.every(g => g.players === 0) && !unclassifiedPlayers) return null
                 return (
                   <div className="mt-3 pt-3 border-t border-gray-100">
                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">BBH vs SBH</p>
@@ -410,6 +425,12 @@ export default function SeasonStatsPage({ onHome, onViewGame, viewerData }) {
                         ))}
                       </tbody>
                     </table>
+                    {(inferredPlayers > 0 || unclassifiedPlayers > 0) && (
+                      <p className="mt-2 text-xs text-gray-600">
+                        {inferredPlayers > 0 && `${inferredPlayers} player${inferredPlayers === 1 ? '' : 's'} use a consistent historical hitter-type fallback. `}
+                        {unclassifiedPlayers > 0 && `${unclassifiedPlayers} player${unclassifiedPlayers === 1 ? ' has' : 's have'} some unclassified records. Their individual stats are included.`}
+                      </p>
+                    )}
                   </div>
                 )
               })()}
@@ -421,6 +442,7 @@ export default function SeasonStatsPage({ onHome, onViewGame, viewerData }) {
                 return (
                   <div className="mt-3 pt-3 border-t border-gray-100">
                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Fielding</p>
+                    <p className="mb-2 text-xs text-gray-600">Includes the putouts, assists and errors that were individually recorded.</p>
                     <div className="overflow-x-auto">
                       <table className="w-full text-xs border-collapse">
                         <thead>
@@ -454,7 +476,9 @@ export default function SeasonStatsPage({ onHome, onViewGame, viewerData }) {
               {/* Pitch patience sub-table */}
               {(() => {
                 const pitchPlayers = stats.filter(p => p.PPerPA != null)
-                if (pitchPlayers.length === 0) return null
+                if (pitchPlayers.length === 0) return (
+                  <p className="text-xs text-gray-500 mt-3">Pitch patience requires complete pitch tracking.</p>
+                )
                 const sorted = [...pitchPlayers].sort((a, b) => parseFloat(b.PPerPA) - parseFloat(a.PPerPA))
                 return (
                   <div className="mt-3 pt-3 border-t border-gray-100">
@@ -472,7 +496,7 @@ export default function SeasonStatsPage({ onHome, onViewGame, viewerData }) {
                           {sorted.map(p => (
                             <tr key={p.name} className="border-b border-gray-100 hover:bg-gray-50">
                               <td className="py-1.5 px-1 font-medium whitespace-nowrap">{p.name}</td>
-                              <td className="py-1.5 px-1 text-center text-gray-500">{p.pitchPA}</td>
+                              <td className="py-1.5 px-1 text-center text-gray-500">{p.pitchPA}{p.pitchSimulatedPA > 0 ? ` (${p.pitchSimulatedPA} simulated)` : ''}</td>
                               <td className="py-1.5 px-1 text-center font-semibold text-indigo-600">{p.PPerPA}</td>
                               <td className="py-1.5 px-1 text-center">{p.DeepPct}%</td>
                             </tr>
@@ -480,7 +504,7 @@ export default function SeasonStatsPage({ onHome, onViewGame, viewerData }) {
                         </tbody>
                       </table>
                     </div>
-                    <p className="text-xs text-gray-400 mt-2">P/PA = avg pitches per plate appearance · Deep count = 4+ pitches</p>
+                    <p className="text-xs text-gray-400 mt-2">P/PA = avg pitches per plate appearance · Deep count = 4+ pitches. Incomplete or unknown pitch counts are excluded.</p>
                   </div>
                 )
               })()}
@@ -649,7 +673,18 @@ export default function SeasonStatsPage({ onHome, onViewGame, viewerData }) {
                         <p className="text-gray-400 text-sm text-center py-3">No runners in scoring position yet this season</p>
                       )}
 
-                      <p className="text-[10px] text-gray-400 mt-2">LOB may be overstated when a runner makes the final out of an inning.</p>
+                      {team.rispEstimatedAB > 0 && <p className="text-[10px] text-gray-500 mt-2">
+                        RISP includes estimates from {team.rispEstimatedAB} older at-bats.
+                      </p>}
+                      {team.rispUnknownAB > 0 && <p className="text-[10px] text-gray-500 mt-2">
+                        RISP excludes {team.rispUnknownAB} at-bats with missing base information.
+                      </p>}
+                      {team.lobEstimatedHalves > 0 && <p className="text-[10px] text-gray-500 mt-2">
+                        LOB includes {team.lobEstimatedHalves} estimated half-innings.
+                      </p>}
+                      {team.gidpUnknownAB > 0 && <p className="text-[10px] text-gray-500 mt-2">
+                        Double-play history is incomplete for {team.gidpUnknownAB} older ground-ball plays.
+                      </p>}
                     </div>
                   )
                 })()}

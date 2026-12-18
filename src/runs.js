@@ -9,7 +9,7 @@ function replay(plays, substitutions) {
     const code = ab.outcome
     const remaining = Array.isArray(ab.bases) ? ab.bases.filter(Boolean).length : null
     const homeRun = code === 'HR'
-    const runs = Math.min(3, Math.max(0, (ab.rbi || 0) - Number(homeRun)))
+    const runs = Math.min(3, Math.max(0, (ab.runs ?? (ab.rbi || 0)) - Number(homeRun)))
     // A legacy FC removed the lead runner, sometimes overwriting first too.
     if (code === 'FC') queue.shift()
     const reaches = ['1B','2B','3B','E','BB','HBP','FC'].includes(code)

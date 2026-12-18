@@ -6,7 +6,7 @@ const PLAY_LABELS = {
   G: 'Groundout', F: 'Flyout',
 }
 
-export default function RunReview({ state, players, dispatch, runs, battingHalf, finished }) {
+export default function RunReview({ state, players, dispatch, runs, battingHalf, finished, disabled = false }) {
   const [onlyUnassigned, setOnlyUnassigned] = useState(false)
   const [savedCredit, setSavedCredit] = useState('')
   const rows = []
@@ -73,7 +73,7 @@ export default function RunReview({ state, players, dispatch, runs, battingHalf,
                   ) : (
                     <label className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                       <span>Scored by</span>
-                      <select className="input min-h-11 min-w-0 flex-1" value={player || ''}
+                      <select className="input min-h-11 min-w-0 flex-1" value={player || ''} disabled={disabled}
                         aria-label={`Scored by, inning ${inning}, ${description}, ${identity}`}
                         onChange={event => {
                           const name = event.target.value || null

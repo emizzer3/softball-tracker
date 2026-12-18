@@ -42,13 +42,19 @@ function PinGate({ onUnlock }) {
 function AddPlayerForm({ onAdd }) {
   const [name, setName] = useState('')
   const [type, setType] = useState('BBH')
+  const [error, setError] = useState('')
 
   function submit(e) {
     e.preventDefault()
     if (!name.trim()) return
-    onAdd(name.trim(), type)
-    setName('')
-    setType('BBH')
+    try {
+      onAdd(name.trim(), type)
+      setName('')
+      setType('BBH')
+      setError('')
+    } catch (error) {
+      setError(error.message)
+    }
   }
 
   return (
@@ -57,7 +63,7 @@ function AddPlayerForm({ onAdd }) {
       <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2 mb-2">
         <label className="min-w-0">
           <span className="label">Player name</span>
-          <input className="input" placeholder="e.g. Alex Morgan" value={name} onChange={e => setName(e.target.value)} />
+          <input className="input" placeholder="e.g. Alex Morgan" value={name} onChange={e => { setName(e.target.value); setError('') }} />
         </label>
         <div>
           <label htmlFor="roster-hitter-type" className="label">Hitter type</label>
@@ -68,6 +74,7 @@ function AddPlayerForm({ onAdd }) {
         </div>
       </div>
       <p className="text-xs text-gray-500 mb-3">BBH = Big Bat Hitter · SBH = Small Bat Hitter</p>
+      {error && <p role="alert" className="text-red-600 text-sm mb-2">{error}</p>}
       <button type="submit" className="btn btn-success btn-sm w-full">Add to Roster</button>
     </form>
   )
@@ -456,6 +463,8 @@ function BackupSection() {
         <div className="p-3 mb-3 rounded-lg bg-amber-50 text-sm" role="status">
           <p className="font-semibold">{preview.team} · Backup v{preview.data.version}</p>
           <p>{preview.players} players · {preview.games} games</p>
+          {preview.undatedGames > 0 && <p>{preview.undatedGames} undated {preview.undatedGames === 1 ? 'game' : 'games'} will be retained.
+            These games are omitted from reports filtered by date.</p>}
           <p>{preview.drafts === null ? 'Existing drafts retained' : preview.drafts + ' drafts'}
             {preview.active && ' · Includes an active game'}</p>
           <p className="my-2">Check the team first. Restoring replaces included data and the previous undo copy.

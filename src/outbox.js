@@ -11,6 +11,8 @@ export const SYNC_KEYS = {
 export const isSyncedKey = key => Object.hasOwn(SYNC_KEYS, key)
 
 const QUEUE = 'sft_sync_queue'
+export const GAME_BASES = 'sft_sync_game_bases'
+export const GAME_RECOVERIES = 'sft_sync_game_recoveries'
 const REVISIONS = 'sft_sync_revisions'
 const currentTeam = () => JSON.parse(localStorage.getItem('sft_team') || 'null')?.teamId
 const write = entries => localStorage.setItem(QUEUE, JSON.stringify(entries))
@@ -53,17 +55,19 @@ export function queueWrite(key, value, teamId) {
   const next = previous.slice()
   next[index < 0 ? next.length : index] = {
     teamId, key, value, id: crypto.randomUUID(), conflict: previous[index]?.conflict || false,
+    ...(previous[index]?.remote ? { remote: previous[index].remote } : {}),
   }
   write(next)
   // Called synchronously in reverse order if the surrounding local write fails.
   return () => write(previous)
 }
 
-export function markConflict(teamId, key) {
+export function markConflict(teamId, key, remote) {
   const entries = read()
   const item = entries.find(entry => entry.teamId === teamId && entry.key === key)
   if (item) {
     item.conflict = true
+    if (remote) item.remote = remote
     write(entries)
   }
 }
@@ -80,4 +84,42 @@ export function acknowledge(item, revision) {
   localStorage.setItem(REVISIONS, JSON.stringify(versions))
   // An edit during the request supersedes this snapshot and must stay queued.
   write(read().filter(entry => entry.id !== item.id))
+}
+
+export function gameBases() {
+  return JSON.parse(localStorage.getItem(GAME_BASES) ?? '{}')
+}
+
+// Prepared as part of the same transaction as the merged games and revision.
+export function reconciledQueue(item, value) {
+  return read().map(entry => entry.id === item.id
+    ? { teamId: item.teamId, key: item.key, value, id: crypto.randomUUID(), conflict: false }
+    : entry)
+}
+
+export function gameRecoveries() {
+  return JSON.parse(localStorage.getItem(GAME_RECOVERIES) ?? '{}')
+}
+
+export function getRecoveryCount(teamId = currentTeam()) {
+  return teamId === currentTeam() ? gameRecoveries()[teamId]?.length ?? 0 : 0
+}
+
+export function exportSyncConflicts(teamId = currentTeam()) {
+  if (!cloud(teamId) || teamId !== currentTeam()) throw new Error('The selected team changed. Reopen recovery data.')
+  return {
+    format: 'dugout-relay-sync-conflicts-v1',
+    teamId,
+    recoveries: gameRecoveries()[teamId] ?? [],
+    conflicts: read().filter(item => item.teamId === teamId && item.conflict).map(item => ({
+      key: item.key,
+      local: item.value,
+      remote: item.remote ?? null,
+      base: item.key === 'sft_games' ? gameBases()[teamId] ?? null : null,
+    })),
+  }
+}
+
+export function acknowledgedQueue(item) {
+  return read().filter(entry => entry.id !== item.id)
 }

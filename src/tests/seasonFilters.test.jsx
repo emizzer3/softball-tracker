@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { act, render, screen, fireEvent, within } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import SeasonStatsPage from '../pages/SeasonStatsPage'
 import ViewerPage from '../pages/ViewerPage'
@@ -19,6 +19,13 @@ function filter(year, type) {
   fireEvent.change(screen.getByLabelText('Season'), { target: { value: year } })
   fireEvent.change(screen.getByLabelText('Game type'), { target: { value: type } })
 }
+
+it('refreshes an open season report when a game arrives from sync', () => {
+  render(<SeasonStatsPage />)
+  expect(screen.getByText('No games saved yet')).toBeInTheDocument()
+  act(() => saveGame(games[1]))
+  expect(screen.getByText('New scorer')).toBeInTheDocument()
+})
 
 it.each(['manager', 'viewer'])('scopes %s stats and record comparison to the selected games', role => {
   if (role === 'manager') {

@@ -95,7 +95,7 @@ it('keeps the final deletion after a lost acknowledgement and restart', async ()
   expect(outbox.getConflicts()).toEqual([])
 })
 
-it('keeps both copies when another scorer saves after the last pull', async () => {
+it('merges changes to distinct games after another scorer saves after the last pull', async () => {
   storage.saveGame(newGame)
   const other = { ...oldGame, homeScore: 7 }
   row = { ...row, value: [other], updated_at: '2025-01-01T00:00:00.123457Z' }
@@ -104,7 +104,109 @@ it('keeps both copies when another scorer saves after the last pull', async () =
   await restart()
   await sync.pullAllData(team)
   await sync.flushQueue()
+  expect(row.value).toEqual([other, newGame])
+  expect(storage.getGames()).toEqual([other, newGame])
+  expect(outbox.getConflicts()).toEqual([])
+})
+
+it('preserves and exports same-game divergent versions across restart', async () => {
+  storage.saveGame({ ...oldGame, homeScore: 10 })
+  const local = storage.getGames()
+  const other = { ...oldGame, homeScore: 7 }
+  row = { ...row, value: [other], updated_at: '2025-01-01T00:00:00.123457Z' }
+  await sync.flushQueue()
+  await restart()
+  await sync.pullAllData(team)
+  await sync.flushQueue()
   expect(row.value).toEqual([other])
-  expect(storage.getGames()).toEqual([oldGame, newGame])
+  expect(storage.getGames()).toEqual(local)
   expect(outbox.getConflicts()).toEqual(['sft_games'])
+  expect(sync.exportSyncConflicts(team).conflicts).toEqual([{
+    key: 'sft_games', local,
+    remote: { revision: row.updated_at, value: [other] },
+    base: { revision: '2025-01-01T00:00:00.123456Z', value: [oldGame] },
+  }])
+})
+
+
+async function sameGameConflict() {
+  const device = { ...oldGame, homeScore: 10 }
+  const cloud = { ...oldGame, homeScore: 7 }
+  storage.saveGame(device)
+  row = { ...row, value: [cloud], updated_at: '2025-01-01T00:00:00.123457Z' }
+  await sync.pullAllData(team)
+  const details = sync.getGameConflictDetails(team)
+  expect(details.conflicts).toEqual([{ id: oldGame.id, base: oldGame, local: device, remote: cloud }])
+  return { device, cloud, details }
+}
+
+it.each(['local', 'remote'])('archives both original versions when explicitly keeping %s', async choice => {
+  const { device, cloud } = await sameGameConflict()
+  storage.saveGame(newGame)
+  const details = sync.getGameConflictDetails(team)
+  expect(details.conflicts).toHaveLength(1)
+  await sync.resolveGameConflict(team, details, { [oldGame.id]: choice })
+  expect(outbox.getConflicts()).toEqual([])
+  await restart()
+  const expected = [choice === 'local' ? device : cloud, newGame]
+  expect(storage.getGames()).toEqual(expected)
+  expect(sync.exportSyncConflicts(team).recoveries[0]).toMatchObject({
+    local: [device, newGame], remote: { value: [cloud] }, base: { value: [oldGame] },
+    choices: { [oldGame.id]: choice },
+  })
+  await sync.flushQueue()
+  expect(row.value).toEqual(expected)
+  expect(outbox.getQueue()).toEqual([])
+})
+
+it('requires a choice for each conflict and refuses a changed server revision', async () => {
+  const { details, device } = await sameGameConflict()
+  await expect(sync.resolveGameConflict(team, details, {})).rejects.toThrow('every conflicting game')
+  row = { ...row, value: [{ ...oldGame, homeScore: 12 }], updated_at: '2025-01-01T00:00:00.123458Z' }
+  await expect(sync.resolveGameConflict(team, details, { [oldGame.id]: 'remote' })).rejects.toThrow('conflict changed')
+  expect(storage.getGames()).toEqual([device])
+  expect(outbox.getConflicts()).toEqual(['sft_games'])
+  expect(sync.exportSyncConflicts(team).recoveries).toEqual([])
+})
+
+it('refuses a local edit made while the chosen resolution is validating', async () => {
+  const { details, device } = await sameGameConflict()
+  const originalFrom = client.from
+  client.from = table => {
+    const original = originalFrom(table)
+    return {
+      ...original,
+      select: () => ({ eq: async () => {
+        storage.saveGame(newGame)
+        return { data: [structuredClone(row)] }
+      } }),
+    }
+  }
+  await expect(sync.resolveGameConflict(team, details, { [oldGame.id]: 'remote' })).rejects.toThrow('conflict changed')
+  expect(storage.getGames()).toEqual([device, newGame])
+  expect(sync.exportSyncConflicts(team).recoveries).toEqual([])
+  expect(outbox.getConflicts()).toEqual(['sft_games'])
+})
+
+it('will not resolve or expose another team’s conflict after a device team switch', async () => {
+  const { details, device } = await sameGameConflict()
+  const originalFrom = client.from
+  client.from = table => {
+    const original = originalFrom(table)
+    return {
+      ...original,
+      select: () => ({ eq: async () => {
+        localStorage.setItem('sft_team', JSON.stringify({ teamId: 'other-team' }))
+        localStorage.setItem('sft_games', JSON.stringify([newGame]))
+        return { data: [structuredClone(row)] }
+      } }),
+    }
+  }
+  await expect(sync.resolveGameConflict(team, details, { [oldGame.id]: 'remote' })).rejects.toThrow('conflict changed')
+  expect(storage.getGames()).toEqual([newGame])
+  expect(sync.getGameConflictDetails(team)).toBeNull()
+  expect(outbox.getRecoveryCount(team)).toEqual(0)
+  expect(() => sync.exportSyncConflicts(team)).toThrow('selected team changed')
+  expect(outbox.pending(team, 'sft_games').value).toEqual([device])
+  expect(sync.exportSyncConflicts('other-team').recoveries).toEqual([])
 })

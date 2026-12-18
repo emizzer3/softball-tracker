@@ -12,6 +12,9 @@ vi.mock('../teamAccess', () => ({
 
 vi.mock('../sync', () => ({
   loadViewerData: vi.fn().mockResolvedValue({ teamName: 'Sandbox' }),
+  getGameConflictDetails: vi.fn(),
+  resolveGameConflict: vi.fn(),
+  exportSyncConflicts: vi.fn(),
   pullAllData: vi.fn().mockResolvedValue(undefined),
   pushKey: vi.fn().mockResolvedValue(undefined),
   flushQueue: vi.fn().mockResolvedValue(undefined),
@@ -118,4 +121,52 @@ it('still checks the PIN for a device-only team', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Unlock' }))
   expect(screen.getByRole('heading', { name: 'Admin', exact: true })).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Change PIN' })).toBeInTheDocument()
+})
+
+it('resumes cached scoring when a membership fetch fails despite an online browser', async () => {
+  restoreCloudTeam('scorer')
+  localStorage.setItem('sft_cloud_device_access', account.id)
+  listMemberships.mockRejectedValue(new TypeError('Failed to fetch'))
+  render(<App />)
+
+  expect((await mainNavigation()).getByRole('button', { name: 'Score' })).toBeInTheDocument()
+  expect(localStorage.getItem('sft_cloud_device_access')).toBe(account.id)
+})
+
+it.each(['viewer', null])('clears cached scoring on a confirmed %s membership', async role => {
+  restoreCloudTeam('owner')
+  localStorage.setItem('sft_cloud_device_access', account.id)
+  listMemberships.mockResolvedValue(role ? [{ ...cloudTeam, role }] : [])
+  const first = render(<App />)
+  await screen.findByRole('heading', { name: 'Team sign-in' })
+  expect(localStorage.getItem('sft_cloud_device_access')).toBeNull()
+  expect(JSON.parse(localStorage.getItem('sft_team')).role).toBe(role)
+  first.unmount()
+  online.mockReturnValue(false)
+  render(<App />)
+  await screen.findByRole('heading', { name: 'Team sign-in' })
+  expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument()
+})
+
+it('persists an owner-to-scorer role change for subsequent offline startup', async () => {
+  restoreCloudTeam('owner')
+  localStorage.setItem('sft_cloud_device_access', account.id)
+  listMemberships.mockResolvedValue([{ ...cloudTeam, role: 'scorer' }])
+  const first = render(<App />)
+  expect((await mainNavigation()).queryByRole('button', { name: 'Team' })).not.toBeInTheDocument()
+  expect(JSON.parse(localStorage.getItem('sft_team')).role).toBe('scorer')
+  first.unmount()
+  online.mockReturnValue(false)
+  render(<App />)
+  expect((await mainNavigation()).queryByRole('button', { name: 'Team' })).not.toBeInTheDocument()
+})
+
+it('invalidates the cached grant on a confirmed permission denial', async () => {
+  restoreCloudTeam('owner')
+  localStorage.setItem('sft_cloud_device_access', account.id)
+  listMemberships.mockRejectedValue({ code: '42501', message: 'permission denied' })
+  render(<App />)
+  await screen.findByRole('heading', { name: 'Team sign-in' })
+  expect(localStorage.getItem('sft_cloud_device_access')).toBeNull()
+  expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument()
 })

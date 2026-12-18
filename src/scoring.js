@@ -14,6 +14,8 @@ function initState(setup) {
     outs: 0,
     balls: 0,
     strikes: 0,
+    trackPitches: false,
+    halfEndBases: {},
     bases: [false, false, false], // [1st, 2nd, 3rd]
     runners: [null, null, null],
     batterIndex: 0,
@@ -52,6 +54,19 @@ export function restoreGame(setup, saved) {
   }
 }
 
+export function currentFieldingLineup(setup, state) {
+  const halfIndex = (inning, half) => Number(inning) * 2 + (half === 'bottom' ? 1 : 0)
+  const now = halfIndex(state.inning, state.half)
+  const latest = Object.keys(state.fieldingLog || {})
+    .map(key => { const [inning, half] = key.split('-'); return { key, index: halfIndex(inning, half) } })
+    .filter(entry => entry.index <= now)
+    .sort((a, b) => b.index - a.index)[0]
+  if (latest) return state.fieldingLog[latest.key]
+  return setup.fieldingLineup ?? Object.fromEntries(
+    Object.entries(setup.playerPositions || {}).map(([name, position]) => [position, name])
+  )
+}
+
 export function canScoreOutcome(state, code) {
   if (code === 'SAC') return state.outs < 2 && state.bases.some(Boolean)
   return code !== 'FC' || state.bases.some(Boolean)
@@ -66,18 +81,36 @@ export function maxPutoutCount(state, code) {
   return Math.min(3 - state.outs, 1 + state.bases.filter(Boolean).length)
 }
 
+function runsOnPlay(play) {
+  return play.scorers?.length ?? play.runs ?? (play.rbi || 0)
+}
+
 export function canIncreaseRbi(play) {
-  return play.outcome !== 'K' && (play.rbi || 0) < 4
+  return !!play && play.outcome !== 'K' && (play.rbi || 0) < Math.min(4, runsOnPlay(play))
+}
+
+export function canAddRunWithRbi(play) {
+  return !!play && play.outcome !== 'K' && runsOnPlay(play) < 4 && (play.rbi || 0) < 4
 }
 
 // Only mutate the new draft. All nested arrays/records are replaced on write.
+function captureHalfEnd(g, setup) {
+  const ours = (setup.weAreHome !== false) === (g.half === 'bottom')
+  if (ours) g.halfEndBases = { ...g.halfEndBases, [g.inning + '-' + g.half]: [...g.bases] }
+}
+
 function checkWalkOff(g, setup) {
-  if (g.half === 'bottom' && g.inning >= setup.innings && g.homeScore > g.awayScore) g.done = true
+  if (!g.done && g.half === 'bottom' && g.inning >= setup.innings && g.homeScore > g.awayScore) {
+    captureHalfEnd(g, setup)
+    g.done = true
+  }
 }
 
 function recordOut(g, setup, count = 1) {
   g.outs += count
   if (g.outs < 3) return
+  captureHalfEnd(g, setup)
+  g.trackPitches = false
   g.bases = [false, false, false]
   g.runners = [null, null, null]
   g.balls = g.strikes = g.outs = 0
@@ -92,17 +125,30 @@ function recordOut(g, setup, count = 1) {
 }
 
 function scoreOutcome({ setup, battingOrder, gameState: gs }, action, types) {
-  const { code, extraPlayLog = [], hitLocation, sacRuns = 0, doublePlay, triplePlay, id } = action
+  const { code, hitLocation, sacRuns = 0, doublePlay, triplePlay, id } = action
+  let extraPlayLog = action.extraPlayLog ?? []
   const isOurBatting = (setup.weAreHome !== false) === (gs.half === 'bottom')
   const batter = battingOrder[gs.batterIndex % battingOrder.length]
   const displayBatter = isOurBatting ? batter : gs.half === 'top' ? setup.away : setup.home
+  const playId = `at-bat-${gs.atBats.length + 1}`
+  if (!isOurBatting && code === 'K' && !extraPlayLog.length) {
+    const catcher = currentFieldingLineup(setup, gs).C
+    if (catcher) extraPlayLog = [{
+      type: 'putout', fielder: catcher, assister: null, inning: gs.inning,
+      half: gs.half, outCode: code, batter: displayBatter,
+    }]
+  }
   const batterType = isOurBatting ? types[batter] : action.opponentType
   const by = BASES_ON_OUTCOME[code] || 0
   const isOut = ['K','F','G','SAC','FC'].includes(code)
   const scoringTeam = gs.half === 'top' ? 'away' : 'home'
   const finalBalls = gs.balls
   const finalStrikes = gs.strikes
-  const g = { ...gs, balls: 0, strikes: 0 }
+  const g = { ...gs, balls: 0, strikes: 0, trackPitches: false }
+  const outsOnPlay = isOut ? triplePlay ? 3 : doublePlay ? 2 : 1 : 0
+  const pitchCountComplete = !!gs.trackPitches &&
+    (code === 'BB' ? finalBalls === 3 && action.terminalPitch === 'ball' :
+      code === 'K' ? finalStrikes === 2 && action.terminalPitch === 'strike' : true)
 
   // A slot is empty (null) or occupied, even when its name is unknown.
   const names = runnerNames(gs)
@@ -156,20 +202,23 @@ function scoreOutcome({ setup, battingOrder, gameState: gs }, action, types) {
   const rbi = code === 'E' ? 0 : runs
 
   const atBat = {
-    id,
+    id, playId,
     batter: displayBatter,
     inning: g.inning,
     half: g.half,
     outcome: code,
     rbi,
     bases: [...newBases],
+    basesBefore: [...gs.bases],
+    outsOnPlay,
+    ...(code === 'BB' ? { walkBase: walkBaseFor(batterType) } : {}),
     hitLocation: hitLocation || null,
-    ...(isOurBatting ? { finalBalls, finalStrikes, scorers } : { isOpponent: true }),
+    ...(isOurBatting ? { finalBalls, finalStrikes, pitchCountComplete, scorers } : { isOpponent: true }),
   }
   g.atBats = [...g.atBats, atBat]
 
   if (extraPlayLog.length > 0) {
-    g.playLog = [...g.playLog, ...extraPlayLog]
+    g.playLog = [...g.playLog, ...extraPlayLog.map(credit => ({ ...credit, playId }))]
   }
 
   // Score runs regardless of whether the batter was out (covers SAC fly, etc.)
@@ -195,7 +244,7 @@ function scoreOutcome({ setup, battingOrder, gameState: gs }, action, types) {
 
   const credit = extraPlayLog[0]
   g.lastAction = {
-    code, batter: displayBatter, rbi, doublePlay, triplePlay,
+    code, playId, batter: displayBatter, rbi, doublePlay, triplePlay,
     autoFielder: code === 'K' ? credit?.fielder : null,
     fielder: code !== 'K' ? credit?.fielder : null,
     assister: credit?.assister,
@@ -274,6 +323,11 @@ export function score(active, action, roster = []) {
       if (!players.some(p => p.name === incoming.name)) {
         g.substitutes = [...(gs.substitutes || []), { ...incoming }]
       }
+      const fielding = currentFieldingLineup(setup, gs)
+      if (Object.values(fielding).includes(from)) {
+        const assignments = Object.fromEntries(Object.entries(fielding).map(([pos, name]) => [pos, name === from ? incoming.name : name]))
+        g.fieldingLog = { ...gs.fieldingLog, [`${inning}-${half}`]: assignments }
+      }
       g.runners = runnerNames(gs).map(name => name === from ? incoming.name : name)
       g.playLog = [...gs.playLog, { type: 'sub', out: from, in: incoming.name, inning, half }]
       break
@@ -283,6 +337,11 @@ export function score(active, action, roster = []) {
       break
     case 'fielding':
       g.fieldingLog = { ...gs.fieldingLog, [action.key]: { ...action.assignments } }
+      break
+    case 'trackPitches':
+      if (!ours || (action.enabled && (gs.balls !== 0 || gs.strikes !== 0)) ||
+          !!gs.trackPitches === !!action.enabled) return active
+      g.trackPitches = !!action.enabled
       break
     case 'ball':
       if (gs.balls >= 3) return active
@@ -310,53 +369,55 @@ export function score(active, action, roster = []) {
       break
     case 'out':
       g.balls = g.strikes = 0
+      g.trackPitches = false
       recordOut(g, setup)
       break
-    case 'run':
     case 'rbi': {
-      let delta = 1
+      const play = gs.atBats.at(-1)
+      if (!play || play.isOpponent || !ours || play.inning !== inning || play.half !== half) return active
+      if (action.delta === 1 ? !canIncreaseRbi(play) :
+          action.delta !== -1 || (play.rbi || 0) <= (play.outcome === 'HR' ? 1 : 0)) return active
+      const rbi = (play.rbi || 0) + action.delta
+      const edited = { ...play, rbi }
+      // Legacy plays inferred run counts from RBI. Keep that evidence for run summaries.
+      if (!play.scorers) edited.runs = runsOnPlay(play)
+      g.atBats = [...gs.atBats.slice(0, -1), edited]
+      if (gs.lastAction) g.lastAction = { ...gs.lastAction, rbi }
+      break
+    }
+    case 'run':
+    case 'rbiRun': {
       let play = gs
+      if (action.index != null && !gs.bases[runnerIndex]) return active
       if (action.type === 'run') {
-        if (action.index != null && !gs.bases[runnerIndex]) return active
         const player = takeRunner()
         if (ours) g.playLog = [...gs.playLog, { type: 'run', player, inning, half }]
-      }
-      if (action.type === 'rbi') {
+      } else {
         play = gs.atBats.at(-1)
-        if (!play || play.inning !== inning || play.half !== half || ![1,-1].includes(action.delta)) return active
-        if (action.delta === 1 && !canIncreaseRbi(play)) return active
-        const rbi = Math.max(0, (play.rbi || 0) + action.delta)
-        delta = rbi - (play.rbi || 0)
-        if (!delta) return active
-        const edited = { ...play, rbi }
-        if (!play.isOpponent && ours) {
-          const scorers = [...(play.scorers ?? Array(play.rbi || 0).fill(null))]
-          if (play.outcome === 'HR' && !play.scorers && scorers.length) scorers[0] = play.batter
-          if (delta > 0) {
-            if (action.index != null && !gs.bases[runnerIndex]) return active
-            const player = takeRunner()
-            if (player && scorers.includes(player)) return active
-            scorers.push(player)
-          } else {
-            const index = action.creditIndex ?? scorers.findLastIndex(name => play.outcome !== 'HR' || name !== play.batter)
-            if (index < 0 || index >= scorers.length || (play.outcome === 'HR' && scorers[index] === play.batter)) return active
-            scorers.splice(index, 1)
-          }
-          edited.scorers = scorers
-          edited.bases = [...g.bases]
-        }
+        if (!play || play.isOpponent || !ours || play.inning !== inning || play.half !== half ||
+            !canAddRunWithRbi(play)) return active
+        const rbi = (play.rbi || 0) + 1
+        const scorers = [...(play.scorers ?? Array(runsOnPlay(play)).fill(null))]
+        if (play.outcome === 'HR' && !play.scorers && scorers.length) scorers[0] = play.batter
+        const player = takeRunner()
+        if (player && scorers.includes(player)) return active
+        scorers.push(player)
+        const edited = { ...play, rbi, scorers, bases: [...g.bases] }
         g.atBats = [...gs.atBats.slice(0, -1), edited]
         if (gs.lastAction) g.lastAction = { ...gs.lastAction, rbi }
       }
       const side = play.half === 'top' ? 'away' : 'home'
       const key = side + 'Score'
-      g[key] = Math.max(0, gs[key] + delta)
+      g[key] = gs[key] + 1
       g.inningScores = gs.inningScores.map((row, i) => i === play.inning - 1
-        ? { ...row, [side]: Math.max(0, (row[side] || 0) + delta) } : row)
+        ? { ...row, [side]: (row[side] || 0) + 1 } : row)
       checkWalkOff(g, setup)
       break
     }
-    case 'end': g.done = true; break
+    case 'end':
+      captureHalfEnd(g, setup)
+      g.done = true
+      break
     default: return active
   }
   return { ...active, gameState: g, battingOrder, history: push(active.history, active), redoStack: [] }

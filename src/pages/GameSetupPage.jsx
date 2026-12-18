@@ -28,7 +28,7 @@ import { validateOrder } from '../battingOrder'
 const GAME_TYPES = ['Friendly','League','Tournament']
 const POSITIONS = ['P','C','1B','2B','3B','SS','LF','LC','RC','RF','EF']
 
-export default function GameSetupPage({ draftKey = 'default', onStart, onBack }) {
+export default function GameSetupPage({ draftKey = 'default', onStart, onBack, canRememberTournament = true }) {
   const roster = useMemo(() => getRoster().filter(p => p.active), [])
   const teams = useMemo(() => [...getTeams(), 'Other'], [])
   const division = useMemo(() => getDivision(), [])
@@ -97,16 +97,25 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
   const isBristolLeague = /\bbristol\b/i.test(division || '')
   const isLeague     = gameType === 'League'
   const isTournament = gameType === 'Tournament'
-  const opponent = isLeague ? (oppTeam === 'Other' ? oppOther : oppTeam) : oppFree
+  const opponent = (isLeague ? (oppTeam === 'Other' ? oppOther : oppTeam) : oppFree).trim()
   const home = weAreHome ? OUR_TEAM : opponent
   const away = weAreHome ? opponent : OUR_TEAM
 
+  function detailsError() {
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Enter a game date'
+    const parsed = new Date(date)
+    if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return 'Enter a valid game date'
+    if (!GAME_TYPES.includes(gameType)) return 'Select a game type'
+    if (!opponent.trim()) return 'Enter opponent team'
+    if (opponent.trim() === OUR_TEAM) return `Opponent can't also be ${OUR_TEAM || 'your team'}`
+    if (gameType === 'Tournament' && !tournamentName.trim()) return 'Enter a tournament name'
+    return ''
+  }
+
   function confirmDetails() {
-    if (!gameType) { setDetailsErr('Select a game type'); return }
-    if (!opponent.trim()) { setDetailsErr('Enter opponent team'); return }
-    if (opponent.trim() === OUR_TEAM) { setDetailsErr(`Opponent can't also be ${OUR_TEAM || 'your team'}`); return }
-    if (gameType === 'Tournament' && !tournamentName.trim()) { setDetailsErr('Enter a tournament name'); return }
-    if (gameType === 'Tournament') { rememberTournament(tournamentName.trim()); pushKey('sft_tournaments').catch(console.warn) }
+    const error = detailsError()
+    if (error) { setDetailsOk(false); setDetailsErr(error); return }
+    if (gameType === 'Tournament' && canRememberTournament) { rememberTournament(tournamentName.trim()); pushKey('sft_tournaments').catch(console.warn) }
     setDetailsErr(''); setDetailsOk(true)
   }
 
@@ -118,10 +127,19 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
 
   function togglePlayer(name) {
     setPlayersOk(false); setOrder([]); setOrderOk(false)
+    if (selected.includes(name)) removeFieldingPlayer(name)
     setSelected(prev => prev.includes(name) ? prev.filter(n => n !== name) : [...prev, name])
   }
 
   function confirmPlayers() {
+    const available = selected.filter(name => Object.hasOwn(rosterMap, name))
+    if (available.length !== selected.length) {
+      setSelected(available)
+      selected.filter(name => !available.includes(name)).forEach(removeFieldingPlayer)
+      setPlayersOk(false); setOrderOk(false)
+      setPlayersErr('Unavailable players removed. Review your selection and lock players again.')
+      return
+    }
     if (selected.length < 2) { setPlayersErr('Select at least 2 players'); return }
     setPlayersErr(''); setPlayersOk(true)
     setOrder(selected.slice())
@@ -142,8 +160,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
     if (r) {
       setSelected(prev => prev.filter(n => n !== r.name))
       setOrder(prev => prev.filter(n => n !== r.name))
-      if (dhBBH === r.name) setDhBBH('')
-      if (dhSBH === r.name) setDhSBH('')
+      removeFieldingPlayer(r.name)
     }
     setRingers(prev => prev.filter(r => r.id !== id))
     setPlayersOk(false); setOrderOk(false)
@@ -187,6 +204,21 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
     setOrderOk(false)
   }
 
+  function removeFieldingPlayer(name) {
+    if (Object.values(fieldingLineup).includes(name)) {
+      setFieldingLineup(prev => Object.fromEntries(Object.entries(prev).filter(([, player]) => player !== name)))
+      setFieldingOk(false)
+    }
+    if (dhBBH === name) setDhBBH('')
+    if (dhSBH === name) setDhSBH('')
+  }
+
+  function chooseDh(type, name) {
+    if (name) removeFieldingPlayer(name)
+    if (type === 'BBH') setDhBBH(name)
+    else setDhSBH(name)
+  }
+
   function setPosition(pos, player) {
     setFieldingOk(false)
     setFieldingLineup(prev => {
@@ -201,20 +233,40 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
   function confirmFielding() { setFieldingOk(true) }
 
   function startGame() {
-    const error = validateOrder(order, rosterMap)
+    const invalidDetails = detailsError()
+    if (invalidDetails) {
+      setDetailsOk(false); setDetailsErr(invalidDetails)
+      return
+    }
+    const error = validateOrder(order, Object.fromEntries([...getRoster().filter(p => p.active), ...ringers].map(p => [p.name, p.type])))
     if (error) {
       setOrderOk(false)
       setOrderErr(error)
       return
     }
-    const rosterFull = [...getRoster(), ...ringers]
+    const rosterFull = [...getRoster().filter(p => p.active), ...ringers]
     const gameRoster = order.map(name => rosterFull.find(p => p.name === name)).filter(Boolean)
+    if (gameRoster.length !== order.length || order.length !== selected.length || !selected.every(name => order.includes(name))) {
+      setPlayersOk(false); setOrderOk(false); setPlayersErr('Review selected players and batting order')
+      return
+    }
+    const validDhBBH = order.length >= 12 && order.includes(dhBBH) && rosterMap[dhBBH] === 'BBH' ? dhBBH : null
+    const validDhSBH = order.length >= 12 && order.includes(dhSBH) && rosterMap[dhSBH] === 'SBH' ? dhSBH : null
+    const validLineup = Object.fromEntries(Object.entries(fieldingLineup).filter(([pos, name]) =>
+      POSITIONS.includes(pos) && order.includes(name) && name !== validDhBBH && name !== validDhSBH
+    ))
+    if (Object.keys(validLineup).length !== Object.keys(fieldingLineup).length) {
+      setFieldingLineup(validLineup)
+      setFieldingOk(false)
+      return
+    }
     const playerPositions = Object.fromEntries(
       Object.entries(fieldingLineup).map(([pos, name]) => [name, pos])
     )
     onStart({
       id: Date.now().toString(),
       date, gameType,
+      ...(draft?.fixtureId != null ? { fixtureId: draft.fixtureId } : {}),
       tournamentName: isTournament ? tournamentName.trim() : '',
       pitch:    isLeague ? ((typeof pitch === 'string' ? pitch.trim() : pitch) || null) : null,
       home, away, weAreHome,
@@ -223,8 +275,8 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
       battingOrder: order,
       roster: gameRoster,
       ringers,
-      dhBBH: dhBBH || null,
-      dhSBH: dhSBH || null,
+      dhBBH: validDhBBH,
+      dhSBH: validDhSBH,
       fieldingLineup,
       playerPositions,
     })
@@ -291,7 +343,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
         <div className="space-y-3">
           <div>
             <label className="label">Date</label>
-            <input className="input" aria-label="Date" type="date" value={date} onChange={e => { setDate(e.target.value); setDetailsOk(false) }} />
+            <input className="input" aria-label="Date" type="date" required value={date} onChange={e => { setDate(e.target.value); setDetailsOk(false) }} />
           </div>
           <div>
             <label className="label">Game Type</label>
@@ -517,7 +569,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="label text-blue-600">BBH DH</label>
-              <select className="input text-sm" aria-label="BBH DH" value={dhBBH} onChange={e => setDhBBH(e.target.value)}>
+              <select className="input text-sm" aria-label="BBH DH" value={dhBBH} onChange={e => chooseDh('BBH', e.target.value)}>
                 <option value="">None</option>
                 {order.filter(name => rosterMap[name] === 'BBH').map(name => (
                   <option key={name} value={name}>{name}</option>
@@ -526,7 +578,7 @@ export default function GameSetupPage({ draftKey = 'default', onStart, onBack })
             </div>
             <div>
               <label className="label text-pink-600">SBH DH</label>
-              <select className="input text-sm" aria-label="SBH DH" value={dhSBH} onChange={e => setDhSBH(e.target.value)}>
+              <select className="input text-sm" aria-label="SBH DH" value={dhSBH} onChange={e => chooseDh('SBH', e.target.value)}>
                 <option value="">None</option>
                 {order.filter(name => rosterMap[name] === 'SBH').map(name => (
                   <option key={name} value={name}>{name}</option>

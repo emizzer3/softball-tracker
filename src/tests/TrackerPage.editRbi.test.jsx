@@ -126,7 +126,7 @@ it('clears an opponent’s selected base when the runner is put out', () => {
 })
 
 describe('TrackerPage manual RBI edit', () => {
-  it('increases the run counter when RBI is manually incremented', () => {
+  it('increases the run counter when an explicit missed run with RBI is added', () => {
     render(
       <TrackerPage
         setup={setup}
@@ -144,8 +144,8 @@ describe('TrackerPage manual RBI edit', () => {
     const scoreSpansBefore = document.querySelectorAll('.text-4xl.font-black')
     expect(scoreSpansBefore[1].textContent).toBe('1')
 
-    // Manually bump the RBI count on that play.
-    fireEvent.click(screen.getByTitle('Increase RBI'))
+    expect(screen.getByTitle('Increase RBI')).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Add missed run + RBI' }))
     fireEvent.click(screen.getByRole('button', { name: 'Bob' }))
 
     expect(screen.getByTitle('Increase RBI').closest('span').textContent).toBe('2 RBI−+')
@@ -153,4 +153,89 @@ describe('TrackerPage manual RBI edit', () => {
     const scoreSpansAfter = document.querySelectorAll('.text-4xl.font-black')
     expect(scoreSpansAfter[1].textContent).toBe('2')
   })
+})
+
+it('credits and removes an RBI on an already-scored run without adding or deleting runs', () => {
+  render(<TrackerPage setup={setup} savedState={{ gameState: seededGameState() }} />)
+  fireEvent.click(screen.getByRole('button', { name: '3B Triple' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+  fireEvent.click(screen.getByRole('button', { name: /E On Error/i }))
+  fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+  const before = getActiveGame().gameState
+  expect(before).toMatchObject({ homeScore: 1, runners: ['Bob', null, null] })
+  expect(before.atBats.at(-1)).toMatchObject({ rbi: 0, scorers: ['Alice'] })
+  fireEvent.click(screen.getByRole('button', { name: 'Credit RBI for existing run' }))
+  expect(getActiveGame().gameState).toEqual({
+    ...before,
+    atBats: [before.atBats[0], { ...before.atBats[1], rbi: 1 }],
+    lastAction: { ...before.lastAction, rbi: 1 },
+  })
+  expect(screen.getByTitle('Increase RBI')).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove RBI credit only' }))
+  expect(getActiveGame().gameState).toEqual(before)
+})
+
+it('tracks only explicitly complete pitch counts, and records actual walk destination', () => {
+  render(<TrackerPage setup={setup} savedState={{ gameState: seededGameState() }} />)
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Track every pitch from the start' }))
+  for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: /Add ball/ }))
+  expect(getActiveGame().gameState.atBats[0]).toMatchObject({
+    finalBalls: 3, finalStrikes: 0, pitchCountComplete: true, outcome: 'BB', walkBase: 2,
+  })
+  expect(screen.getByRole('checkbox', { name: 'Track every pitch from the start' })).not.toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: 'BB Walk to 1st' }))
+  expect(getActiveGame().gameState.atBats[1]).toMatchObject({ pitchCountComplete: false, walkBase: 1 })
+})
+
+it('carries position changes to catcher and runner-out fielding controls', () => {
+  const fieldSetup = { ...setup, fieldingLineup: { C: 'Alice', P: 'Bob' }, playerPositions: { Alice: 'C', Bob: 'P' } }
+  render(<TrackerPage setup={fieldSetup} savedState={{ gameState: { ...seededGameState(), half: 'top' } }} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Positions' }))
+  fireEvent.change(screen.getByRole('combobox', { name: 'C position' }), { target: { value: 'Bob' } })
+  fireEvent.change(screen.getByRole('combobox', { name: 'P position' }), { target: { value: 'Alice' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save Positions' }))
+  fireEvent.click(screen.getByText('Track opponent at-bats in detail'))
+  fireEvent.click(screen.getByRole('button', { name: 'K Strikeout' }))
+  expect(getActiveGame().gameState.playLog.at(-1)).toMatchObject({ fielder: 'Bob', type: 'putout' })
+  fireEvent.click(screen.getByRole('button', { name: 'Runner Out' }))
+  expect(screen.getByRole('button', { name: 'C Bob' })).toBeInTheDocument()
+})
+
+it('attributes opponent FC and all three putouts in a triple play to their exact appearance', () => {
+  const fieldSetup = { ...setup, fieldingLineup: { C: 'Alice', P: 'Bob' } }
+  const state = { ...seededGameState(), half: 'top', bases: [true, true, false] }
+  render(<TrackerPage setup={fieldSetup} savedState={{ gameState: state }} />)
+  fireEvent.click(screen.getByText('Track opponent at-bats in detail'))
+  fireEvent.click(screen.getByRole('button', { name: "FC Fielder's Choice" }))
+  fireEvent.click(screen.getByRole('button', { name: 'Putout: Alice (C)' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: /Double Play/ }))
+  fireEvent.click(screen.getByRole('checkbox', { name: /Triple Play/ }))
+  fireEvent.click(screen.getByRole('button', { name: '2nd out putout: Bob' }))
+  fireEvent.click(screen.getByRole('button', { name: '3rd out putout: Alice' }))
+  const log = screen.getByRole('button', { name: /Log Triple Play/ })
+  expect(log).toBeEnabled()
+  fireEvent.click(log)
+  const game = getActiveGame().gameState
+  expect(game).toMatchObject({ half: 'bottom', outs: 0, atBats: [{ outcome: 'FC', outsOnPlay: 3 }] })
+  expect(game.playLog.map(credit => [credit.fielder, credit.playId])).toEqual(
+    ['Alice', 'Bob', 'Alice'].map(name => [name, game.atBats[0].playId])
+  )
+})
+
+it('shows opposing fielders only on the plate appearances they actually credited', () => {
+  const first = { id: 1, batter: 'Away Team', inning: 1, half: 'top', outcome: 'K', rbi: 0,
+    isOpponent: true }
+  const second = { ...first, id: 2, playId: 'at-bat-2', outsOnPlay: 1 }
+  const gameState = { ...seededGameState(), half: 'top', outs: 2, atBats: [first, second],
+    lastAction: { code: 'K', batter: 'Away Team', autoFielder: 'Bob', playId: second.playId, rbi: 0 },
+    playLog: [
+      { type: 'putout', fielder: 'Alice', batter: 'Away Team', inning: 1, half: 'top' },
+      { type: 'putout', fielder: 'Bob', batter: 'Away Team', inning: 1, half: 'top', playId: second.playId },
+    ] }
+  render(<TrackerPage setup={setup} savedState={{ gameState }} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Show all 2 plays' }))
+  const rows = screen.getAllByRole('listitem')
+  expect(rows[0]).toHaveTextContent('Bob')
+  expect(rows[1]).not.toHaveTextContent('Bob')
+  expect(rows[1]).not.toHaveTextContent('Alice')
 })

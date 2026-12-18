@@ -1,6 +1,6 @@
 import RunReview from '../components/RunReview'
 import RunnerSheet from '../components/RunnerSheet'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { RotateCcw, RotateCw, Users, MapPin, AlertTriangle, BookOpen, StopCircle, ChevronLeft, Trophy, Shield, Crosshair, ArrowUp, ArrowDown } from 'lucide-react'
 import './tracker.css'
 import BaseDiamond from '../components/BaseDiamond'
@@ -11,9 +11,9 @@ import LastPlayCard from '../components/LastPlayCard'
 import OutcomeGuideSheet from '../components/OutcomeGuideSheet'
 import FieldingModal from '../components/FieldingModal'
 import HitLocationModal from '../components/HitLocationModal'
-import { canScoreOutcome, restoreGame, score, walkBaseFor } from '../scoring'
+import { canScoreOutcome, currentFieldingLineup, restoreGame, score, walkBaseFor } from '../scoring'
 import { validateOrder } from '../battingOrder'
-import { setActiveGame, getRoster } from '../storage'
+import { ActiveGameChanged, assertActiveGame, getActiveGame, setActiveGame, getRoster } from '../storage'
 
 const POSITIONS = ['P','C','1B','2B','3B','SS','LF','LC','RC','RF','EF']
 const walkLabel = type => walkBaseFor(type) === 2 ? 'Walk to 2nd' : 'Walk to 1st'
@@ -34,6 +34,10 @@ const OUTCOMES = [
 
 export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
   const [active, setActive] = useState(() => restoreGame(setup, savedState))
+  const [initialStored] = useState(() => getActiveGame() ? savedState ?? null : null)
+  const [savedSnapshot, setSavedSnapshot] = useState(initialStored)
+  const [lockReady, setLockReady] = useState(() => !navigator.locks?.request)
+  const [stale, setStale] = useState(false)
   const { gameState: gs, battingOrder, history, redoStack } = active
   const lastAction = gs.lastAction
   const [showFielding, setShowFielding] = useState(false)
@@ -57,7 +61,9 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
   const hasRunner = gs.bases.some(Boolean)
 
   const batter = battingOrder[gs.batterIndex % battingOrder.length]
-  const batterPosition = setup.playerPositions?.[batter]
+  const fieldingAssignments = currentFieldingLineup(setup, gs)
+  const currentPositions = Object.fromEntries(Object.entries(fieldingAssignments).map(([pos, name]) => [name, pos]))
+  const batterPosition = currentPositions[batter]
   // Preserve the type used during this game even if the team roster changes.
   const teamRoster = getRoster()
   const gameRoster = [...setup.roster, ...(gs.substitutes || [])]
@@ -70,12 +76,51 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
   const opponentName = weAreHome ? setup.away : setup.home
   const displayBatter = isOurBatting ? batter : opponentName
 
+  useEffect(() => {
+    if (!navigator.locks?.request) return
+    const controller = new AbortController()
+    let release
+    let closed = false
+    navigator.locks.request('dugout-relay-active-game', { signal: controller.signal }, async () => {
+      if (closed) return
+      try { assertActiveGame(initialStored) } catch { setStale(true) }
+      setLockReady(true)
+      await new Promise(resolve => { release = resolve })
+    }).catch(() => {
+      // The compare-before-write check still protects older WebViews.
+      if (!closed) setLockReady(true)
+    })
+    return () => {
+      closed = true
+      controller.abort()
+      release?.()
+    }
+  }, [initialStored])
+
+  const blocked = !lockReady || stale
+  const editWarning = stale ? (
+    <p role="alert" className="card my-3 text-sm text-red-800">
+      Another tab changed this game. Your previous saved plays are safe.
+      <button type="button" className="btn btn-outline btn-sm mt-2" onClick={() => window.location.reload()}>
+        Reload latest game
+      </button>
+    </p>
+  ) : !lockReady ? (
+    <p role="status" className="card my-3 text-sm">Waiting for the scoring session. Close any other open scoring tab to continue.</p>
+  ) : null
+
   function dispatch(action) {
+    if (blocked) return false
     const next = score(active, action, teamRoster)
     if (next === active) return false
     try {
-      setActiveGame(next)
-    } catch {
+      setActiveGame(next, savedSnapshot)
+      setSavedSnapshot(next)
+    } catch (error) {
+      if (error instanceof ActiveGameChanged) {
+        setStale(true)
+        return false
+      }
       window.alert('Could not save this play. Your previous score is unchanged. Free up device storage and try again.')
       return false
     }
@@ -87,11 +132,11 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
   const redo = () => dispatch({ type: 'redo' })
   const BALL_IN_PLAY = ['1B','2B','3B','HR','F','G','E','FC','SAC']
 
-  function finishOutcome(code, extraPlayLog = [], hitLocation = null, sacRuns = 0, doublePlay = false, triplePlay = false) {
-    dispatch({ type: 'outcome', code, extraPlayLog, hitLocation, sacRuns, doublePlay, triplePlay, id: (gs.atBats.at(-1)?.id || 0) + 1 })
+  function finishOutcome(code, extraPlayLog = [], hitLocation = null, sacRuns = 0, doublePlay = false, triplePlay = false, terminalPitch = null) {
+    dispatch({ type: 'outcome', code, extraPlayLog, hitLocation, sacRuns, doublePlay, triplePlay, terminalPitch, id: (gs.atBats.at(-1)?.id || 0) + 1 })
   }
 
-  function applyOutcome(code) {
+  function applyOutcome(code, terminalPitch = null) {
     if (!canScoreOutcome(gs, code)) return
     if (isOurBatting && BALL_IN_PLAY.includes(code)) {
       // Show hit location first, then proceed to putout modal (G/F) or finish
@@ -99,14 +144,8 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
       setPendingHitLoc(null)
       setShowHitLoc(true)
     } else if (code === 'K') {
-      // Only credit our catcher when we're fielding (opponent batting and K'd).
-      // When WE bat and strike out, the opposing catcher made the out — we don't track them.
-      const catcher = !isOurBatting ? setup.fieldingLineup?.['C'] : null
-      const extraLog = catcher
-        ? [{ type: 'putout', fielder: catcher, assister: null, inning: gs.inning, half: gs.half, outCode: code, batter: displayBatter }]
-        : []
-      finishOutcome(code, extraLog)
-    } else if ((code === 'G' || code === 'F') && !isOurBatting) {
+      finishOutcome(code, [], null, 0, false, false, terminalPitch)
+    } else if ((code === 'G' || code === 'F' || code === 'FC') && !isOurBatting) {
       // Putout modal only when WE are fielding — credit our fielder.
       setPendingOutCode(code)
       setShowPutout(true)
@@ -116,7 +155,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
       setPendingOutCode('SAC')
       setShowPutout(true)
     } else {
-      finishOutcome(code)
+      finishOutcome(code, [], null, 0, false, false, terminalPitch)
     }
   }
 
@@ -152,7 +191,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
     setPendingSacLoc(null)
   }
 
-  function completePutout(fielder, assister, doublePlay = false, triplePlay = false, fielder2 = null, assister2 = null) {
+  function completePutout(fielder, assister, doublePlay = false, triplePlay = false, fielder2 = null, assister2 = null, fielder3 = null, assister3 = null) {
     // Record the catch here. The scorer enters opponent runs separately.
     if (pendingOutCode === 'SAC') {
       const extraLog = fielder
@@ -174,6 +213,9 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
       extraLog.push({ type: 'putout', fielder: fielder2, assister: assister2 || null, inning: gs.inning, half: gs.half, outCode: pendingOutCode, batter: null })
     }
 
+    if (triplePlay && fielder3) {
+      extraLog.push({ type: 'putout', fielder: fielder3, assister: assister3 || null, inning: gs.inning, half: gs.half, outCode: pendingOutCode, batter: null })
+    }
     finishOutcome(pendingOutCode, extraLog, pendingHitLoc, 0, doublePlay, triplePlay)
     setPendingOutCode(null)
     setPendingHitLoc(null)
@@ -181,8 +223,8 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
   }
 
   function addCount(type) {
-    if (type === 'ball' && gs.balls === 3) return applyOutcome('BB')
-    if (type === 'strike' && gs.strikes === 2) return applyOutcome('K')
+    if (type === 'ball' && gs.balls === 3) return applyOutcome('BB', 'ball')
+    if (type === 'strike' && gs.strikes === 2) return applyOutcome('K', 'strike')
     dispatch({ type })
   }
 
@@ -194,10 +236,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
   const recordFieldingRunnerOut = (fielder, assister, runner) => dispatch({ type: 'runnerOut', fielder, assister, ...runner })
   const latest = gs.atBats.at(-1)
   function updateLastAtBatRbi(delta) {
-    const action = { type: 'rbi', delta }
-    if (delta < 0 && latest.scorers?.length > 1) setRunnerEdit(action)
-    else if (delta > 0) setRunnerEdit(action)
-    else dispatch(action)
+    dispatch({ type: 'rbi', delta })
   }
   const toggleBase = index => isOurBatting ? setRunnerEdit({ type: 'base', index }) : dispatch({ type: 'base', index })
 
@@ -218,7 +257,6 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
   }
 
   const inningKey = `${gs.inning}-${gs.half}`
-  const fieldingAssignments = gs.fieldingLog[inningKey] || {}
 
   // Full active roster for sub "player in" dropdown (supports late arrivals)
   const allActivePlayers = teamRoster.filter(p => p.active)
@@ -231,7 +269,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
 
   const review = <RunReview state={gs} players={[...new Set(gameRoster.map(p => p.name))]}
     runs={weAreHome ? gs.homeScore : gs.awayScore} battingHalf={weAreHome ? 'bottom' : 'top'}
-    finished={gs.done} dispatch={dispatch} />
+    finished={gs.done} dispatch={dispatch} disabled={blocked} />
   if (gs.done) {
     return (
       <div className="max-w-lg mx-auto p-4 text-center">
@@ -240,19 +278,22 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
           <h2 className="text-2xl font-bold mb-1">Game Over!</h2>
           <p className="text-3xl font-bold my-3">{setup.home} {gs.homeScore} – {gs.awayScore} {setup.away}</p>
         </div>
+        {editWarning}
         {review}
-        {history.length > 0 && <button onClick={undo} className="btn btn-ghost btn-md mb-2">Undo last action</button>}
+        {history.length > 0 && <button onClick={undo} disabled={blocked} className="btn btn-ghost btn-md mb-2">Undo last action</button>}
         <button
+          disabled={blocked}
           onClick={() => onEnd({
             ...setup, battingOrder, roster: gameRoster,
             atBats: gs.atBats,
             playLog: gs.playLog,
             fieldingLog: gs.fieldingLog,
             inningScores: gs.inningScores,
+            halfEndBases: gs.halfEndBases,
             lastInning: gs.inning,
             homeScore: gs.homeScore,
             awayScore: gs.awayScore,
-          })}
+          }, savedSnapshot)}
           className="btn btn-success btn-lg w-full"
         >
           View Scoresheet & Save
@@ -291,8 +332,8 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
     <div className="live-game">
       <header className="live-tools">
         {onBack && <button onClick={onBack}><ChevronLeft size={18} />Home</button>}
-        <button onClick={undo} disabled={!history.length}><RotateCcw size={16} />Undo</button>
-        <button onClick={redo} disabled={!redoStack.length}><RotateCw size={16} />Redo</button>
+        <button onClick={undo} disabled={blocked || !history.length}><RotateCcw size={16} />Undo</button>
+        <button onClick={redo} disabled={blocked || !redoStack.length}><RotateCw size={16} />Redo</button>
       </header>
       <section className="live-board" aria-label="Scoreboard" aria-live="polite">
         <div className="live-strip">
@@ -309,10 +350,11 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
           <div><small>Home</small><b>{setup.home}</b><span className="text-4xl font-black">{gs.homeScore}</span></div>
         </div>
       </section>
+      {editWarning}
       {orderError && <p role="alert" className="p-3 text-red-800">
         Scoring paused. {orderError}. Use Substitution to correct the lineup.
       </p>}
-      <fieldset disabled={!!orderError} className="min-w-0">
+      <fieldset disabled={!!orderError || blocked} className="min-w-0">
         <div className="live-plate">
           <div>
             <small>{isOurBatting ? 'Now batting' : 'Opponent batting'}</small>
@@ -333,7 +375,13 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
           {isOurBatting ? (
             <section className="live-pitch" aria-labelledby="live-pitch-title">
               <h3 id="live-pitch-title">Pitch count</h3>
-              <p>Tracks the batter’s pitch patience.</p>
+              <label className="flex items-center gap-2 text-xs text-gray-600">
+                <input type="checkbox" checked={!!gs.trackPitches}
+                  disabled={!gs.trackPitches && !!(gs.balls || gs.strikes)}
+                  onChange={event => dispatch({ type: 'trackPitches', enabled: event.target.checked })} />
+                Track every pitch from the start
+              </label>
+              <p>{gs.trackPitches ? 'Record every ball and strike, then the outcome.' : 'Optional. Untracked counts are excluded from pitch stats.'}</p>
               <div className="live-count">
                 <button type="button" onClick={() => addCount('ball')}
                   aria-label={`Add ball, ${gs.balls} of 4 balls${gs.balls === 3 ? ', next ball walks the batter' : ''}`}>
@@ -379,7 +427,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
               <summary>Record a fielding error</summary>
               <div className="live-errors">
                 {battingOrder.map(name => (
-                  <button key={name} onClick={() => addError(name)}>{setup.playerPositions?.[name]} {name}</button>
+                  <button key={name} onClick={() => addError(name)}>{currentPositions[name]} {name}</button>
                 ))}
               </div>
             </details>
@@ -396,6 +444,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
           atBats={gs.atBats}
           playLog={gs.playLog}
           onUndo={undo}
+          onAddRbiRun={() => setRunnerEdit({ type: 'rbiRun' })}
           onEditRbi={isOurBatting && latest?.inning === gs.inning && latest.half === gs.half && !latest.isOpponent ? updateLastAtBatRbi : null}
         />
       )}
@@ -440,7 +489,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
         <PutoutModal
           outCode={pendingOutCode}
           battingOrder={battingOrder}
-          playerPositions={setup.playerPositions}
+          playerPositions={currentPositions}
           bases={gs.bases}
           outs={gs.outs}
           hideFielders={isOurBatting}
@@ -478,7 +527,7 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
         <RunnerOutModal
           mode="fielding"
           battingOrder={battingOrder}
-          playerPositions={setup.playerPositions}
+          playerPositions={currentPositions}
           bases={gs.bases}
           onConfirm={(fielder, assister, runner) => {
             if (recordFieldingRunnerOut(fielder, assister, runner)) setShowRunnerOut(false)
@@ -496,7 +545,6 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
       {showFielding && (
         <FieldingModal
           battingOrder={battingOrder}
-          setupLineup={setup.fieldingLineup || {}}
           existing={fieldingAssignments}
           inningKey={inningKey}
           positions={POSITIONS}

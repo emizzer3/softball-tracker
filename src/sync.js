@@ -1,6 +1,6 @@
 import { atomicWrite } from './persistence'
 import {
-  acknowledge, getQueue, isSyncedKey, markConflict, pending, queueWrite, revisions, SYNC_KEYS,
+  acknowledge, acknowledgedQueue, gameBases, GAME_BASES, gameRecoveries, GAME_RECOVERIES, getQueue, isSyncedKey, markConflict, pending, queueWrite, reconciledQueue, revisions, SYNC_KEYS,
 } from './outbox'
 // src/sync.js
 import { createClient } from '@supabase/supabase-js'
@@ -38,7 +38,7 @@ export function generateShortId(teamName) {
   return `${prefix}-${suffix}`
 }
 
-export { SYNC_KEYS, getQueue } from './outbox'
+export { SYNC_KEYS, getQueue, exportSyncConflicts } from './outbox'
 
 const reverseKeys = new Map(Object.entries(SYNC_KEYS).map(([local, remote]) => [remote, local]))
 const selected = () => getTeamConfig()?.teamId
@@ -72,9 +72,32 @@ async function send(teamId, key) {
   if (error) throw error
   if (!data?.[0]?.updated_at) {
     markConflict(teamId, key)
+    // Fetch the conflicting version for immediate recovery export. A later
+    // pull will recheck and reconcile against its then-current revision.
+    try {
+      const { data: remote, error: fetchError } = await table.select('key, value, updated_at').eq('team_id', teamId)
+      if (!fetchError) {
+        const row = remote?.find(row => row.key === SYNC_KEYS[key])
+        if (row && (key !== 'sft_games' || validGameCollection(row.value))) {
+          markConflict(teamId, key, { revision: row.updated_at, value: row.value })
+        }
+      }
+    } catch {
+      // A failed recovery read must never discard the outstanding snapshot.
+    }
     return
   }
-  acknowledge(item, data[0].updated_at)
+  if (key === 'sft_games') {
+    const revision = data[0].updated_at
+    const versions = revisions()
+    atomicWrite({
+      sft_sync_queue: acknowledgedQueue(item),
+      sft_sync_revisions: { ...versions, [teamId]: { ...versions[teamId], [key]: revision } },
+      [GAME_BASES]: { ...gameBases(), [teamId]: { revision, value: item.value } },
+    }, { sync: false })
+  } else {
+    acknowledge(item, data[0].updated_at)
+  }
 }
 
 async function drain(teamId, keys) {
@@ -119,6 +142,105 @@ function canonical(value) {
     : v)
 }
 
+function validGameCollection(games) {
+  const object = value => value && typeof value === 'object' && !Array.isArray(value)
+  const validId = id => (typeof id === 'string' && Boolean(id.trim())) || Number.isFinite(id)
+  const optional = (value, valid) => value == null || valid(value)
+  const arrayOf = (value, valid) => Array.isArray(value) && value.every(valid)
+  return arrayOf(games, game => object(game) && validId(game.id) &&
+    ['home', 'away', 'date'].every(key => optional(game[key], value => typeof value === 'string')) &&
+    ['homeScore', 'awayScore', 'innings'].every(key => optional(game[key], Number.isFinite)) &&
+    ['atBats', 'playLog', 'roster', 'inningScores'].every(key => optional(game[key], rows => arrayOf(rows, object))) &&
+    optional(game.battingOrder, order => arrayOf(order, name => typeof name === 'string')) &&
+    ['fieldingLineup', 'fieldingLog', 'playerPositions'].every(key => optional(game[key], object))) &&
+    new Set(games.map(game => String(game.id))).size === games.length
+}
+
+// Only auto-reconcile when the common ancestor is known. A missing record in
+// a version is a deletion, and a deletion competing with an edit is a conflict.
+function compareGames(base, local, remote) {
+  const knownBase = Array.isArray(base)
+  if (![base ?? [], local, remote].every(validGameCollection)) return null
+  const maps = [base ?? [], local, remote].map(games => new Map(games.map(game => [String(game.id), game])))
+  const ids = new Set([...maps[2].keys(), ...maps[1].keys(), ...maps[0].keys()])
+  const equal = (a, b) => canonical(a) === canonical(b)
+  return [...ids].map(id => {
+    const [original, device, cloud] = maps.map(map => map.get(id))
+    const versions = { id, local: device ?? null, remote: cloud ?? null, base: original ?? null }
+    if (equal(device, cloud) || (knownBase && equal(cloud, original))) return { ...versions, result: device ?? null }
+    if (knownBase && equal(device, original)) return { ...versions, result: cloud ?? null }
+    return versions
+  })
+}
+
+function mergeGames(base, local, remote) {
+  const compared = compareGames(base, local, remote)
+  if (!compared || compared.some(game => !Object.hasOwn(game, 'result'))) return null
+  return compared.map(game => game.result).filter(game => game !== null)
+}
+
+export function getGameConflictDetails(teamId = selected()) {
+  if (teamId !== selected()) return null
+  const item = pending(teamId, 'sft_games')
+  if (!item?.conflict || !item.remote?.revision) return null
+  const base = gameBases()[teamId]
+  const baseRevision = revisions()[teamId]?.sft_games ?? null
+  const confirmedBase = base?.revision === baseRevision ? base : null
+  const compared = compareGames(confirmedBase?.value, item.value, item.remote.value)
+  if (!compared) return null
+  const conflicts = compared.filter(game => !Object.hasOwn(game, 'result'))
+  if (!conflicts.length) return null
+  return { teamId, snapshotId: item.id, remoteRevision: item.remote.revision, baseRevision, conflicts }
+}
+
+export async function resolveGameConflict(teamId, details, choices) {
+  return serialize(async () => {
+    const obsolete = () => new Error('The conflict changed. Refresh the versions and review your choices again.')
+    const client = getSupabase()
+    const initial = getGameConflictDetails(teamId)
+    if (!client || !initial || canonical(initial) !== canonical(details)) throw obsolete()
+    if (initial.conflicts.some(game => !Object.hasOwn(choices, game.id) ||
+        !['local', 'remote'].includes(choices[game.id]))) {
+      throw new Error('Choose which version to keep for every conflicting game.')
+    }
+    const { data, error } = await client.from('team_data')
+      .select('key, value, updated_at').eq('team_id', teamId)
+    if (error) throw error
+    const current = getGameConflictDetails(teamId)
+    const item = pending(teamId, 'sft_games')
+    const row = data?.find(row => row.key === 'games')
+    if (canonical(current) !== canonical(initial) || row?.updated_at !== initial.remoteRevision || !validGameCollection(row.value) ||
+        canonical(row.value) !== canonical(item.remote.value) ||
+        canonical(JSON.parse(localStorage.getItem('sft_games') ?? 'null')) !== canonical(item.value)) {
+      throw obsolete()
+    }
+    const bases = gameBases()
+    const base = bases[teamId]?.revision === current.baseRevision ? bases[teamId] : null
+    const compared = compareGames(base?.value, item.value, item.remote.value)
+    const merged = compared.map(game => Object.hasOwn(game, 'result')
+      ? game.result : game[choices[game.id]]).filter(game => game !== null)
+    const archive = {
+      id: crypto.randomUUID(),
+      resolvedAt: new Date().toISOString(),
+      local: item.value,
+      remote: item.remote,
+      base: base ?? null,
+      choices: Object.fromEntries(current.conflicts.map(game => [game.id, choices[game.id]])),
+    }
+    const recoveries = gameRecoveries()
+    const versions = revisions()
+    atomicWrite({
+      sft_games: merged,
+      sft_sync_queue: canonical(merged) === canonical(row.value)
+        ? acknowledgedQueue(item) : reconciledQueue(item, merged),
+      [GAME_RECOVERIES]: { ...recoveries, [teamId]: [...(recoveries[teamId] ?? []), archive] },
+      [GAME_BASES]: { ...bases, [teamId]: { revision: row.updated_at, value: row.value } },
+      sft_sync_revisions: { ...versions, [teamId]: { ...versions[teamId], sft_games: row.updated_at } },
+    }, { sync: false })
+    return archive
+  })
+}
+
 export async function pullAllData(teamId, joining = null) {
   if (!teamId || teamId === 'local') return
   const owner = selected()
@@ -155,20 +277,37 @@ export async function pullAllData(teamId, joining = null) {
       if (Object.keys(snapshot).length) changes['sft_previous_team_' + crypto.randomUUID()] = snapshot
     }
     const versions = revisions()
+    const bases = gameBases()
     const next = switching ? {} : { ...versions[teamId] }
+    let gameQueueChange
     for (const row of data || []) {
       const key = reverseKeys.get(row.key)
       if (!key) continue
-      if (key === 'sft_division' ? typeof row.value !== 'string' : !Array.isArray(row.value)) {
+      if (key === 'sft_games' ? !validGameCollection(row.value) :
+        key === 'sft_division' ? typeof row.value !== 'string' : !Array.isArray(row.value)) {
         throw new Error('Invalid team data. Local records retained.')
       }
       const item = pending(teamId, key)
       if (item) {
         if (canonical(item.value) === canonical(row.value) && row.updated_at) {
-          acknowledge(item, row.updated_at)
+          if (key === 'sft_games') {
+            gameQueueChange = () => acknowledgedQueue(item)
+            bases[teamId] = { revision: row.updated_at, value: row.value }
+          } else acknowledge(item, row.updated_at)
           next[key] = row.updated_at
-        } else if (!next[key] || next[key] !== row.updated_at) {
-          markConflict(teamId, key)
+        } else if (!next[key] || next[key] !== row.updated_at || item.conflict) {
+          const base = bases[teamId]
+          const merged = key === 'sft_games' && row.updated_at && base &&
+            base.revision === next[key] && mergeGames(base.value, item.value, row.value)
+          if (merged) {
+            changes.sft_games = merged
+            gameQueueChange = () => canonical(merged) === canonical(row.value)
+              ? acknowledgedQueue(item) : reconciledQueue(item, merged)
+            bases[teamId] = { revision: row.updated_at, value: row.value }
+            next[key] = row.updated_at
+          } else {
+            markConflict(teamId, key, { revision: row.updated_at, value: row.value })
+          }
         }
         continue
       }
@@ -178,12 +317,15 @@ export async function pullAllData(teamId, joining = null) {
       if (!switching && owner && raw !== null && !next[key] &&
           canonical(JSON.parse(raw)) !== canonical(row.value)) {
         queueWrite(key, JSON.parse(raw), teamId)
-        markConflict(teamId, key)
+        markConflict(teamId, key, { revision: row.updated_at, value: row.value })
         continue
       }
       changes[key] = row.value
+      if (key === 'sft_games' && row.updated_at) bases[teamId] = { revision: row.updated_at, value: row.value }
       next[key] = row.updated_at
     }
+    if (gameQueueChange) changes.sft_sync_queue = gameQueueChange()
+    changes[GAME_BASES] = bases
     changes.sft_sync_revisions = { ...versions, [teamId]: next }
     atomicWrite(changes, { sync: false })
   })
