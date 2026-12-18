@@ -229,7 +229,9 @@ export default function TrackerPage({ setup, savedState, onEnd, onBack }) {
     battingOrder.map(name => name === subFrom ? subTo : name), playerTypes
   )
 
-  const review = <RunReview state={gs} players={[...new Set(gameRoster.map(p => p.name))]} dispatch={dispatch} />
+  const review = <RunReview state={gs} players={[...new Set(gameRoster.map(p => p.name))]}
+    runs={weAreHome ? gs.homeScore : gs.awayScore} battingHalf={weAreHome ? 'bottom' : 'top'}
+    finished={gs.done} dispatch={dispatch} />
   if (gs.done) {
     return (
       <div className="max-w-lg mx-auto p-4 text-center">

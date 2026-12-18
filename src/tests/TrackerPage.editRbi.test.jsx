@@ -69,6 +69,17 @@ it('keeps manual runs in a collapsed correction section and credits scored plays
   expect(getActiveGame().gameState).toMatchObject({
     homeScore: 2, atBats: [{ rbi: 1 }], playLog: [{ type: 'run', player: null }],
   })
+  fireEvent.click(screen.getByText('Run credits'))
+  expect(screen.getByText('Automatic home run credit')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Unassigned only' }))
+  expect(screen.queryByText('Automatic home run credit')).not.toBeInTheDocument()
+  fireEvent.change(screen.getByRole('combobox', { name: /Scored by, inning 1, Manual run/ }), {
+    target: { value: 'Bob' },
+  })
+  expect(screen.getByText('Run credited to Bob.')).toBeVisible()
+  expect(getActiveGame().gameState).toMatchObject({
+    homeScore: 2, bases: [false, false, false], atBats: [{ rbi: 1 }], playLog: [{ type: 'run', player: 'Bob' }],
+  })
 })
 
 it.each(['bottom', 'top'])('requires a runner for Fielder’s Choice and Sac Fly in the %s half', half => {
